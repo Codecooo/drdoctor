@@ -1,0 +1,11 @@
+@DrDoctorApi_HostAddress = http://localhost:5147
+
+GET {{DrDoctorApi_HostAddress}}/openapi/v1.json
+Accept: application/json
+
+###
+
+GET {{DrDoctorApi_HostAddress}}/weatherforecast/
+Accept: application/json
+
+###
