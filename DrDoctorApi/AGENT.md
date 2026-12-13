@@ -180,6 +180,7 @@ The current compiler contract is **schema version 3** according to the project c
 | `CreatedAt` | `timestamptz` | Required |
 | `UpdatedAt` | `timestamptz` | Required |
 | `PublishedAt` | `timestamptz` | Nullable |
+| `VideoUrl` | `string` | Nullable |
 
 Relationships and constraints:
 
