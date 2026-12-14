@@ -55,9 +55,14 @@ ConnectionStrings__DefaultConnection='Host=localhost;Database=drdoctor;Username=
 
 The input directory must contain `manifest.json` and its referenced stage files. The importer validates manifest and stage metadata, ensures output paths remain inside the input directory, and uses the manifest's source revision and hashes for idempotent upserts.
 
+## Stage catalog endpoints
+
+- `GET /api/stages?page=1&pageSize=20&category=MAIN` returns a paginated, lightweight stage listing. `page` starts at 1; `pageSize` defaults to 20 and is capped at 100. The optional `category` filter matches imported stage metadata.
+- `GET /api/stages/{stageId}` returns the complete normalized stage document plus its schema version, source revision, compiler status, content hash, and update time.
+
 ## Tests
 
-Run the model, persistence-configuration, and stage-importer tests with:
+Run the model, stage endpoint, and importer tests with:
 
 ```sh
 dotnet test ../DrDoctorApi.Tests/DrDoctorApi.Tests.csproj

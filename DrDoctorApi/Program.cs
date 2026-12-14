@@ -1,5 +1,6 @@
 using System.Data.Common;
 using System.Text.Json;
+using DrDoctorApi.Endpoints;
 using DrDoctorApi.GameData.Import;
 using DrDoctorApi.Models;
 using DrDoctorApi.Persistence;
@@ -92,6 +93,7 @@ app.UseAuthentication();
 app.UseAuthorization();
 
 app.MapGroup("/api/auth").MapIdentityApi<ApplicationUser>();
+app.MapStageEndpoints();
 
 await app.RunAsync();
 return 0;
