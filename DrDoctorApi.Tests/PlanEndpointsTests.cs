@@ -388,10 +388,110 @@ public sealed class PlanEndpointsTests
         Assert.Equal(HttpStatusCode.Unauthorized, anonymousUnpublish.StatusCode);
     }
 
+    [Fact]
+    public async Task Fork_copies_a_public_plan_as_a_private_independent_snapshot()
+    {
+        await using var app = await CreateAppAsync();
+        using var owner = app.GetTestClient();
+        using var forkOwner = app.GetTestClient();
+        AuthenticateAs(owner, OwnerId);
+        AuthenticateAs(forkOwner, OtherUserId);
+
+        using var createResponse = await CreatePlanAsync(
+            owner,
+            title: "Source plan",
+            description: "Source description",
+            videoUrl: "https://example.test/source",
+            content: CreateDocument());
+        var source = await ReadPlanAsync(createResponse);
+        using var publishResponse = await owner.PutAsync(
+            $"/api/plans/{source.Id}/publish",
+            content: null);
+        Assert.Equal(HttpStatusCode.OK, publishResponse.StatusCode);
+
+        using var forkResponse = await forkOwner.PostAsync(
+            $"/api/plans/{source.Id}/fork",
+            content: null);
+
+        Assert.Equal(HttpStatusCode.Created, forkResponse.StatusCode);
+        Assert.NotNull(forkResponse.Headers.Location);
+        var fork = await ReadPlanAsync(forkResponse);
+        Assert.NotEqual(source.Id, fork.Id);
+        Assert.Equal(source.Id, fork.ParentPlanId);
+        Assert.Equal(source.StageId, fork.StageId);
+        Assert.Equal(source.Title, fork.Title);
+        Assert.Equal(source.Description, fork.Description);
+        Assert.Equal(source.VideoUrl, fork.VideoUrl);
+        Assert.Equal(PlanVisibility.Private, fork.Visibility);
+        Assert.Null(fork.PublishedAt);
+        Assert.Equal(source.Content.Notes, fork.Content.Notes);
+
+        await using (var context = await CreateContextAsync(app))
+        {
+            var storedFork = await context.Plans.SingleAsync(plan => plan.Id == fork.Id);
+            Assert.Equal(OtherUserId, storedFork.UserId);
+            Assert.Equal(source.ContentVersion, storedFork.ContentVersion);
+        }
+
+        using var updateForkResponse = await forkOwner.PutAsync(
+            $"/api/plans/{fork.Id}",
+            JsonContent.Create(
+                new UpdatePlanRequest
+                {
+                    Title = "Edited fork",
+                    Content = CreateDocument() with { Notes = "Fork-specific notes" }
+                },
+                options: PlanDocumentJson.CreateOptions()));
+        Assert.Equal(HttpStatusCode.OK, updateForkResponse.StatusCode);
+
+        using var sourceResponse = await owner.GetAsync($"/api/plans/{source.Id}");
+        using var updatedForkResponse = await forkOwner.GetAsync($"/api/plans/{fork.Id}");
+        var unchangedSource = await ReadPlanAsync(sourceResponse);
+        var updatedFork = await ReadPlanAsync(updatedForkResponse);
+        Assert.Equal("Source plan", unchangedSource.Title);
+        Assert.Equal("Plan notes", unchangedSource.Content.Notes);
+        Assert.Equal("Edited fork", updatedFork.Title);
+        Assert.Equal("Fork-specific notes", updatedFork.Content.Notes);
+
+        using var sourceDeleteResponse = await owner.DeleteAsync($"/api/plans/{source.Id}");
+        using var forkAfterParentDeletion = await forkOwner.GetAsync($"/api/plans/{fork.Id}");
+        Assert.Equal(HttpStatusCode.NoContent, sourceDeleteResponse.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, forkAfterParentDeletion.StatusCode);
+    }
+
+    [Fact]
+    public async Task Only_public_plans_can_be_forked_and_forking_requires_authentication()
+    {
+        await using var app = await CreateAppAsync();
+        using var owner = app.GetTestClient();
+        using var otherUser = app.GetTestClient();
+        using var anonymous = app.GetTestClient();
+        AuthenticateAs(owner, OwnerId);
+        AuthenticateAs(otherUser, OtherUserId);
+
+        using var createResponse = await CreatePlanAsync(owner);
+        var privatePlan = await ReadPlanAsync(createResponse);
+        using var ownerFork = await owner.PostAsync(
+            $"/api/plans/{privatePlan.Id}/fork",
+            content: null);
+        using var otherUserFork = await otherUser.PostAsync(
+            $"/api/plans/{privatePlan.Id}/fork",
+            content: null);
+        using var anonymousFork = await anonymous.PostAsync(
+            $"/api/plans/{privatePlan.Id}/fork",
+            content: null);
+
+        Assert.Equal(HttpStatusCode.NotFound, ownerFork.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, otherUserFork.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, anonymousFork.StatusCode);
+    }
+
     private static async Task<HttpResponseMessage> CreatePlanAsync(
         HttpClient client,
         string stageId = "stage-a",
         string title = "Plan title",
+        string? description = null,
+        string? videoUrl = null,
         PlanDocumentDto? content = null) =>
         await client.PostAsync(
             "/api/plans",
@@ -400,6 +500,8 @@ public sealed class PlanEndpointsTests
                 {
                     StageId = stageId,
                     Title = title,
+                    Description = description,
+                    VideoUrl = videoUrl,
                     Content = content ?? CreateDocument()
                 },
                 options: PlanDocumentJson.CreateOptions()));
@@ -415,6 +517,7 @@ public sealed class PlanEndpointsTests
     private static PlanDocumentDto CreateDocument(int x = 1, int y = 1) => new()
     {
         Version = PlanDocumentValidator.SupportedVersion,
+        Notes = "Plan notes",
         Placements =
         [
             new PlanPlacementDto

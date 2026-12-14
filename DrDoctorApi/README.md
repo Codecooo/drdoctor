@@ -76,9 +76,10 @@ The structural validator rejects unsupported document versions, limits a plan to
 - `PUT /api/plans/{planId}` updates title, description, video URL, and document for the owner without changing stage, owner, creation time, or fork lineage.
 - `PUT /api/plans/{planId}/publish` and `PUT /api/plans/{planId}/unpublish` change visibility for the owner. Repeating either operation is idempotent. `PublishedAt` records the first publication time and is preserved after unpublishing and republishing.
 - `GET /api/plans/public?page=1&pageSize=20&stageId=...` anonymously returns paginated public plan summaries, optionally filtered by stage; private plans are never included.
+- `POST /api/plans/{planId}/fork` creates a private copy of a public plan for the authenticated user. Forking private plans is not permitted, including by their owner. A fork copies the source title, metadata, stage, and plan document, while receiving a new ID, owner, timestamps, and parent reference.
 - `DELETE /api/plans/{planId}` deletes an owned plan and returns `204`.
 
-All plan request and response bodies use DTOs; EF entities are not exposed. Forking is not included in this step.
+All plan request and response bodies use DTOs; EF entities are not exposed.
 
 ## Tests
 

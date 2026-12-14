@@ -56,6 +56,11 @@ public static class PlanEndpoints
             .RequireAuthorization()
             .Produces<PlanDetailDto>(StatusCodes.Status200OK)
             .Produces(StatusCodes.Status404NotFound);
+        plans.MapPost("/{planId:guid}/fork", ForkAsync)
+            .WithName("ForkPlan")
+            .RequireAuthorization()
+            .Produces<PlanDetailDto>(StatusCodes.Status201Created)
+            .Produces(StatusCodes.Status404NotFound);
         plans.MapDelete("/{planId:guid}", DeleteAsync)
             .WithName("DeletePlan")
             .RequireAuthorization()
@@ -374,6 +379,52 @@ public static class PlanEndpoints
             httpContext,
             dbContext,
             cancellationToken);
+
+    private static async Task<IResult> ForkAsync(
+        Guid planId,
+        HttpContext httpContext,
+        ApplicationDbContext dbContext,
+        CancellationToken cancellationToken)
+    {
+        if (!TryGetUserId(httpContext.User, out var userId))
+        {
+            return Results.Unauthorized();
+        }
+
+        var source = await dbContext.Plans
+            .AsNoTracking()
+            .SingleOrDefaultAsync(
+                plan => plan.Id == planId && plan.Visibility == PlanVisibility.Public,
+                cancellationToken);
+        if (source is null)
+        {
+            return Results.NotFound();
+        }
+
+        var now = DateTimeOffset.UtcNow;
+        var fork = new Plan
+        {
+            Id = Guid.NewGuid(),
+            UserId = userId,
+            StageId = source.StageId,
+            ParentPlanId = source.Id,
+            Title = source.Title,
+            Description = source.Description,
+            VideoUrl = source.VideoUrl,
+            Visibility = PlanVisibility.Private,
+            Content = source.Content.Clone(),
+            ContentVersion = source.ContentVersion,
+            CreatedAt = now,
+            UpdatedAt = now
+        };
+
+        dbContext.Plans.Add(fork);
+        await dbContext.SaveChangesAsync(cancellationToken);
+        return Results.CreatedAtRoute(
+            GetPlanRouteName,
+            new { planId = fork.Id },
+            ToDetailDto(fork));
+    }
 
     private static async Task<IResult> SetVisibilityAsync(
         Guid planId,
