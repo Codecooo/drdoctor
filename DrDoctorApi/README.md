@@ -42,9 +42,22 @@ Identity endpoints are mapped under `/api/auth`. Register with `POST /api/auth/r
 
 Access tokens expire after one hour and refresh tokens after 14 days. These are framework-protected tokens, not JWTs; clients should store them using platform-secure storage and send only the access token as a bearer credential.
 
+## Import compiler stage data
+
+The importer is an explicit command; normal API startup never imports stage data. It currently accepts compiler version `0.1.0` and schema version `3`, using the manifest's `complete`, `partial`, and `skipped` statuses. `complete` and `partial` stage files are SHA-256 verified and stored unchanged as JSONB. `skipped` records have no output file and are counted without deleting or changing existing stage records. Per-stage errors are reported and do not stop independent files; the command exits nonzero if any stage fails.
+
+Run it after applying the database migration:
+
+```sh
+ConnectionStrings__DefaultConnection='Host=localhost;Database=drdoctor;Username=<user>;Password=<password>' \
+  dotnet run --project DrDoctorApi.csproj -- --import-stages /path/to/compiler-output
+```
+
+The input directory must contain `manifest.json` and its referenced stage files. The importer validates manifest and stage metadata, ensures output paths remain inside the input directory, and uses the manifest's source revision and hashes for idempotent upserts.
+
 ## Tests
 
-Run the model and persistence-configuration tests with:
+Run the model, persistence-configuration, and stage-importer tests with:
 
 ```sh
 dotnet test ../DrDoctorApi.Tests/DrDoctorApi.Tests.csproj

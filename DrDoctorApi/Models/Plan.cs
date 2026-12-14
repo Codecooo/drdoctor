@@ -16,9 +16,11 @@ public sealed class Plan
 
     public string? Description { get; set; }
 
+    public string? VideoUrl { get; set; }
+
     public PlanVisibility Visibility { get; set; } = PlanVisibility.Private;
 
-    public required JsonDocument Content { get; set; }
+    public required JsonElement Content { get; set; }
 
     public int ContentVersion { get; set; } = 1;
 

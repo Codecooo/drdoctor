@@ -14,7 +14,7 @@ public sealed class Stage
 
     public required string Status { get; set; }
 
-    public required JsonDocument Data { get; set; }
+    public required JsonElement Data { get; set; }
 
     public required string ContentHash { get; set; }
 

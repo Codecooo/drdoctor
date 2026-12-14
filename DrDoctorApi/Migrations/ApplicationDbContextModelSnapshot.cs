@@ -17,7 +17,7 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261213152731_InitialCreate";
+    public override string LastMigrationId => "20261214053755_AddPlanVideoUrl";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -98,8 +98,7 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
                 b.Property<Guid>("Id")
                     .HasColumnType("uuid");
 
-                b.Property<JsonDocument>("Content")
-                    .IsRequired()
+                b.Property<JsonElement>("Content")
                     .HasColumnType("jsonb");
 
                 b.Property<int>("ContentVersion")
@@ -132,6 +131,9 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<Guid>("UserId")
                     .HasColumnType("uuid");
+
+                b.Property<string>("VideoUrl")
+                    .HasColumnType("text");
 
                 b.Property<string>("Visibility")
                     .IsRequired()
@@ -174,8 +176,7 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
                     .HasMaxLength(64)
                     .HasColumnType("character varying(64)");
 
-                b.Property<JsonDocument>("Data")
-                    .IsRequired()
+                b.Property<JsonElement>("Data")
                     .HasColumnType("jsonb");
 
                 b.Property<string>("Name")

@@ -65,6 +65,16 @@ public sealed class PersistenceModelTests
                 .SequenceEqual([nameof(Plan.ParentPlanId)]));
     }
 
+    [Fact]
+    public void Plan_video_url_is_nullable()
+    {
+        using var context = CreateContext();
+        var planType = context.Model.FindEntityType(typeof(Plan))!;
+        var videoUrl = planType.FindProperty(nameof(Plan.VideoUrl))!;
+
+        Assert.True(videoUrl.IsNullable);
+    }
+
     private static ApplicationDbContext CreateContext()
     {
         var options = new DbContextOptionsBuilder<ApplicationDbContext>()

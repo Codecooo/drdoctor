@@ -28,6 +28,8 @@ public sealed class PlanConfiguration : IEntityTypeConfiguration<Plan>
             .HasMaxLength(150)
             .IsRequired();
         builder.Property(plan => plan.Description);
+        builder.Property(plan => plan.VideoUrl)
+            .IsRequired(false);
         builder.Property(plan => plan.Visibility)
             .HasConversion<string>()
             .HasMaxLength(20)
