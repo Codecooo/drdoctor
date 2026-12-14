@@ -1,5 +1,4 @@
 using System.Data.Common;
-using System.Security.Cryptography;
 using System.Text.Json;
 using DrDoctorApi.Models;
 using DrDoctorApi.Persistence;
@@ -52,9 +51,9 @@ public sealed class StageDataImporter(
 
             try
             {
-                var outputPath = ResolveOutputPath(rootPath, entry.Output!);
+                var outputPath = ManifestPathHelper.ResolveOutputPath(rootPath, entry.Output!);
                 var stageBytes = await File.ReadAllBytesAsync(outputPath, cancellationToken);
-                var contentHash = Convert.ToHexString(SHA256.HashData(stageBytes)).ToLowerInvariant();
+                var contentHash = ManifestPathHelper.ComputeSha256Hex(stageBytes);
                 if (!string.Equals(contentHash, entry.Sha256, StringComparison.OrdinalIgnoreCase))
                 {
                     throw new InvalidDataException("Stage file SHA-256 does not match the manifest.");
@@ -284,29 +283,6 @@ public sealed class StageDataImporter(
             NullableString(metadata, "code"),
             NullableString(metadata, "name"),
             NullableString(metadata, "type"));
-    }
-
-    private static string ResolveOutputPath(string rootPath, string output)
-    {
-        if (Path.IsPathRooted(output))
-        {
-            throw new InvalidDataException("Manifest output paths must be relative to the input directory.");
-        }
-
-        var fullPath = Path.GetFullPath(Path.Combine(rootPath, output));
-        var rootPrefix = Path.EndsInDirectorySeparator(rootPath)
-            ? rootPath
-            : rootPath + Path.DirectorySeparatorChar;
-        var comparison = OperatingSystem.IsWindows()
-            ? StringComparison.OrdinalIgnoreCase
-            : StringComparison.Ordinal;
-
-        if (!fullPath.StartsWith(rootPrefix, comparison))
-        {
-            throw new InvalidDataException("Manifest output path escapes the input directory.");
-        }
-
-        return fullPath;
     }
 
     private static string RequiredString(JsonElement element, string propertyName)

@@ -8,6 +8,7 @@ using DrDoctorApi.Endpoints;
 using DrDoctorApi.Models;
 using DrDoctorApi.Persistence;
 using DrDoctorApi.Plans;
+using DrDoctorApi.Storage;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.TestHost;
@@ -486,13 +487,269 @@ public sealed class PlanEndpointsTests
         Assert.Equal(HttpStatusCode.Unauthorized, anonymousFork.StatusCode);
     }
 
+    [Fact]
+    public async Task Create_and_update_validate_catalog_operators_and_synchronize_plan_operators()
+    {
+        await using var app = await CreateAppAsync();
+        using var client = app.GetTestClient();
+        AuthenticateAs(client, OwnerId);
+
+        var unknownOpDoc = new PlanDocumentDto
+        {
+            Version = 1,
+            Placements =
+            [
+                new PlanPlacementDto
+                {
+                    Id = "p1",
+                    OperatorId = "operator-not-in-catalog",
+                    Position = new PlanPositionDto { X = 0, Y = 0 },
+                    Direction = CardinalDirection.Right,
+                    DeploymentOrder = 1
+                }
+            ]
+        };
+        using var unknownResponse = await CreatePlanAsync(client, content: unknownOpDoc);
+        Assert.Equal(HttpStatusCode.BadRequest, unknownResponse.StatusCode);
+
+        var multiOpDoc = new PlanDocumentDto
+        {
+            Version = 1,
+            Placements =
+            [
+                new PlanPlacementDto
+                {
+                    Id = "p1",
+                    OperatorId = "operator-test-2",
+                    Position = new PlanPositionDto { X = 0, Y = 0 },
+                    Direction = CardinalDirection.Right,
+                    DeploymentOrder = 2
+                },
+                new PlanPlacementDto
+                {
+                    Id = "p2",
+                    OperatorId = "operator-test-1",
+                    Position = new PlanPositionDto { X = 1, Y = 0 },
+                    Direction = CardinalDirection.Left,
+                    DeploymentOrder = 1
+                }
+            ]
+        };
+
+        using var createResponse = await CreatePlanAsync(client, content: multiOpDoc);
+        Assert.Equal(HttpStatusCode.Created, createResponse.StatusCode);
+        var created = await ReadPlanAsync(createResponse);
+        Assert.Equal(["operator-test-1", "operator-test-2"], created.Operators.Select(o => o.OperatorId));
+        Assert.Equal("owner-user", created.Author.UserName);
+
+        using var updateResponse = await client.PutAsync(
+            $"/api/plans/{created.Id}",
+            JsonContent.Create(
+                new UpdatePlanRequest
+                {
+                    Title = "Updated operators",
+                    Content = CreateDocument() // only operator-test-1
+                },
+                options: PlanDocumentJson.CreateOptions()));
+        Assert.Equal(HttpStatusCode.OK, updateResponse.StatusCode);
+        var updated = await ReadPlanAsync(updateResponse);
+        var singleOp = Assert.Single(updated.Operators);
+        Assert.Equal("operator-test-1", singleOp.OperatorId);
+
+        await using var context = await CreateContextAsync(app);
+        var storedLinks = await context.PlanOperators.Where(po => po.PlanId == created.Id).ToListAsync();
+        Assert.Single(storedLinks);
+    }
+
+    [Fact]
+    public async Task Create_and_update_validate_tags_and_update_replaces_full_tag_set()
+    {
+        await using var app = await CreateAppAsync();
+        using var client = app.GetTestClient();
+        AuthenticateAs(client, OwnerId);
+
+        var inactiveTagId = Guid.Parse("b1000000-0000-0000-0000-000000000001");
+        await using (var context = await CreateContextAsync(app))
+        {
+            context.Tags.Add(new Tag
+            {
+                Id = inactiveTagId,
+                Name = "Deprecated",
+                Slug = "deprecated",
+                IsActive = false,
+                DisplayOrder = 99
+            });
+            await context.SaveChangesAsync();
+        }
+
+        var tag1 = CuratedTagSeed.InitialTags[0].Id;
+        var tag2 = CuratedTagSeed.InitialTags[1].Id;
+
+        using var unknownTagResponse = await CreatePlanAsync(client, tagIds: [Guid.NewGuid()]);
+        using var inactiveTagResponse = await CreatePlanAsync(client, tagIds: [inactiveTagId]);
+        Assert.Equal(HttpStatusCode.BadRequest, unknownTagResponse.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, inactiveTagResponse.StatusCode);
+
+        using var createResponse = await CreatePlanAsync(client, tagIds: [tag1, tag2]);
+        Assert.Equal(HttpStatusCode.Created, createResponse.StatusCode);
+        var created = await ReadPlanAsync(createResponse);
+        Assert.Equal(2, created.Tags.Count);
+
+        using var replaceResponse = await client.PutAsync(
+            $"/api/plans/{created.Id}",
+            JsonContent.Create(
+                new UpdatePlanRequest
+                {
+                    Title = "Replaced tags",
+                    Content = CreateDocument(),
+                    TagIds = [tag2]
+                },
+                options: PlanDocumentJson.CreateOptions()));
+        Assert.Equal(HttpStatusCode.OK, replaceResponse.StatusCode);
+        var replaced = await ReadPlanAsync(replaceResponse);
+        Assert.Equal([tag2], replaced.Tags.Select(t => t.Id));
+
+        using var clearResponse = await client.PutAsync(
+            $"/api/plans/{created.Id}",
+            JsonContent.Create(
+                new UpdatePlanRequest
+                {
+                    Title = "Cleared tags",
+                    Content = CreateDocument(),
+                    TagIds = null
+                },
+                options: PlanDocumentJson.CreateOptions()));
+        Assert.Equal(HttpStatusCode.OK, clearResponse.StatusCode);
+        var cleared = await ReadPlanAsync(clearResponse);
+        Assert.Empty(cleared.Tags);
+    }
+
+    [Fact]
+    public async Task Fork_copies_tags_and_operators_but_not_stars_comments_or_thumbnail()
+    {
+        await using var app = await CreateAppAsync();
+        using var owner = app.GetTestClient();
+        using var forker = app.GetTestClient();
+        AuthenticateAs(owner, OwnerId);
+        AuthenticateAs(forker, OtherUserId);
+
+        var tag1 = CuratedTagSeed.InitialTags[0].Id;
+        using var createResponse = await CreatePlanAsync(owner, tagIds: [tag1]);
+        var source = await ReadPlanAsync(createResponse);
+
+        await using (var context = await CreateContextAsync(app))
+        {
+            var plan = await context.Plans.SingleAsync(p => p.Id == source.Id);
+            plan.ThumbnailKey = "source-thumb.png";
+            plan.ThumbnailContentType = "image/png";
+            plan.ThumbnailUpdatedAt = DateTimeOffset.UtcNow;
+            await context.SaveChangesAsync();
+        }
+
+        using var publishResponse = await owner.PutAsync($"/api/plans/{source.Id}/publish", null);
+        Assert.Equal(HttpStatusCode.OK, publishResponse.StatusCode);
+        using var starResponse = await forker.PutAsync($"/api/plans/{source.Id}/star", null);
+        Assert.Equal(HttpStatusCode.OK, starResponse.StatusCode);
+        using var commentResponse = await forker.PostAsJsonAsync(
+            $"/api/plans/{source.Id}/comments",
+            new { content = "Great clear!" });
+        Assert.Equal(HttpStatusCode.Created, commentResponse.StatusCode);
+
+        using var forkResponse = await forker.PostAsync($"/api/plans/{source.Id}/fork", null);
+        Assert.Equal(HttpStatusCode.Created, forkResponse.StatusCode);
+        var fork = await ReadPlanAsync(forkResponse);
+
+        Assert.Equal([tag1], fork.Tags.Select(t => t.Id));
+        Assert.Equal(["operator-test-1"], fork.Operators.Select(o => o.OperatorId));
+        Assert.Null(fork.ThumbnailUrl);
+        Assert.Equal(0, fork.StarCount);
+        Assert.Equal(0, fork.CommentCount);
+        Assert.False(fork.IsStarred);
+    }
+
+    [Fact]
+    public async Task Public_discovery_supports_stage_tag_operator_filters_sorting_and_card_metadata()
+    {
+        await using var app = await CreateAppAsync();
+        using var owner = app.GetTestClient();
+        using var other = app.GetTestClient();
+        using var anon = app.GetTestClient();
+        AuthenticateAs(owner, OwnerId);
+        AuthenticateAs(other, OtherUserId);
+
+        var afkTag = CuratedTagSeed.InitialTags.Single(t => t.Slug == "afk").Id;
+        var lowRarityTag = CuratedTagSeed.InitialTags.Single(t => t.Slug == "low-rarity").Id;
+
+        var docOp1 = CreateDocument();
+        var docOp2 = new PlanDocumentDto
+        {
+            Version = 1,
+            Placements =
+            [
+                new PlanPlacementDto
+                {
+                    Id = "p1",
+                    OperatorId = "operator-test-2",
+                    Position = new PlanPositionDto { X = 0, Y = 0 },
+                    Direction = CardinalDirection.Right,
+                    DeploymentOrder = 1
+                }
+            ]
+        };
+
+        var p1 = await ReadPlanAsync(await CreatePlanAsync(owner, stageId: "stage-a", title: "Plan 1", content: docOp1, tagIds: [afkTag]));
+        var p2 = await ReadPlanAsync(await CreatePlanAsync(owner, stageId: "stage-a", title: "Plan 2", content: docOp2, tagIds: [lowRarityTag]));
+        var p3 = await ReadPlanAsync(await CreatePlanAsync(other, stageId: "stage-b", title: "Plan 3", content: docOp1, tagIds: [afkTag]));
+
+        await owner.PutAsync($"/api/plans/{p1.Id}/publish", null);
+        await owner.PutAsync($"/api/plans/{p2.Id}/publish", null);
+        await other.PutAsync($"/api/plans/{p3.Id}/publish", null);
+
+        // Star p2 twice (owner + other) and p1 once (other) -> popular order: p2, p1, p3
+        await owner.PutAsync($"/api/plans/{p2.Id}/star", null);
+        await other.PutAsync($"/api/plans/{p2.Id}/star", null);
+        await other.PutAsync($"/api/plans/{p1.Id}/star", null);
+
+        // Filter by stageId=stage-a AND (tag=afk OR tag=low-rarity) AND operatorId=operator-test-2 -> only p2
+        using var filteredResp = await anon.GetAsync(
+            "/api/plans/public?stageId=stage-a&tag=afk&tag=low-rarity&operatorId=operator-test-2");
+        Assert.Equal(HttpStatusCode.OK, filteredResp.StatusCode);
+        var filteredJson = await filteredResp.Content.ReadAsStringAsync();
+        using (var doc = JsonDocument.Parse(filteredJson))
+        {
+            var firstItem = doc.RootElement.GetProperty("items")[0];
+            Assert.False(firstItem.TryGetProperty("content", out _));
+        }
+
+        var filtered = await filteredResp.Content.ReadFromJsonAsync<PlanListResponseDto>(PlanDocumentJson.CreateOptions());
+        Assert.NotNull(filtered);
+        var item = Assert.Single(filtered.Items);
+        Assert.Equal(p2.Id, item.Id);
+        Assert.Equal(2, item.StarCount);
+        Assert.False(item.IsStarred);
+
+        // Authenticated as other -> IsStarred should be true for p2 and p1
+        using var popularResp = await other.GetAsync("/api/plans/public?sort=popular");
+        Assert.Equal(HttpStatusCode.OK, popularResp.StatusCode);
+        var popular = await popularResp.Content.ReadFromJsonAsync<PlanListResponseDto>(PlanDocumentJson.CreateOptions());
+        Assert.NotNull(popular);
+        Assert.Equal([p2.Id, p1.Id, p3.Id], popular.Items.Select(i => i.Id));
+        Assert.True(popular.Items[0].IsStarred);
+        Assert.True(popular.Items[1].IsStarred);
+        Assert.False(popular.Items[2].IsStarred);
+
+        using var badSortResp = await anon.GetAsync("/api/plans/public?sort=invalid");
+        Assert.Equal(HttpStatusCode.BadRequest, badSortResp.StatusCode);
+    }
+
     private static async Task<HttpResponseMessage> CreatePlanAsync(
         HttpClient client,
         string stageId = "stage-a",
         string title = "Plan title",
         string? description = null,
         string? videoUrl = null,
-        PlanDocumentDto? content = null) =>
+        PlanDocumentDto? content = null,
+        IReadOnlyList<Guid>? tagIds = null) =>
         await client.PostAsync(
             "/api/plans",
             JsonContent.Create(
@@ -502,7 +759,8 @@ public sealed class PlanEndpointsTests
                     Title = title,
                     Description = description,
                     VideoUrl = videoUrl,
-                    Content = content ?? CreateDocument()
+                    Content = content ?? CreateDocument(),
+                    TagIds = tagIds
                 },
                 options: PlanDocumentJson.CreateOptions()));
 
@@ -551,6 +809,9 @@ public sealed class PlanEndpointsTests
                 TestAuthenticationHandler.SchemeName,
                 _ => { });
         builder.Services.AddAuthorization();
+        builder.Services.Configure<ThumbnailStorageOptions>(options =>
+            options.RootPath = Path.Combine(Path.GetTempPath(), $"drdoctor-thumbs-{Guid.NewGuid():N}"));
+        builder.Services.AddSingleton<IPlanThumbnailStorage, LocalPlanThumbnailStorage>();
         builder.Services.ConfigureHttpJsonOptions(options =>
             PlanDocumentJson.Configure(options.SerializerOptions));
 
@@ -558,8 +819,35 @@ public sealed class PlanEndpointsTests
         app.UseAuthentication();
         app.UseAuthorization();
         app.MapPlanEndpoints();
+        app.MapStarEndpoints();
+        app.MapCommentEndpoints();
+        app.MapTagEndpoints();
+        app.MapOperatorEndpoints();
+        app.MapPlanThumbnailEndpoints();
 
         await using var context = await CreateContextAsync(app);
+        await context.Database.EnsureCreatedAsync();
+        context.Users.AddRange(
+            new ApplicationUser
+            {
+                Id = OwnerId,
+                UserName = "owner-user",
+                NormalizedUserName = "OWNER-USER",
+                Email = "owner@example.test",
+                NormalizedEmail = "OWNER@EXAMPLE.TEST"
+            },
+            new ApplicationUser
+            {
+                Id = OtherUserId,
+                UserName = "other-user",
+                NormalizedUserName = "OTHER-USER",
+                Email = "other@example.test",
+                NormalizedEmail = "OTHER@EXAMPLE.TEST"
+            });
+        context.Operators.AddRange(
+            CreateOperator("operator-test-1", "Test Operator 1", 5),
+            CreateOperator("operator-test-2", "Test Operator 2", 6),
+            CreateOperator("operator-test-3", "Test Operator 3", 4));
         context.Stages.AddRange(new Stage
         {
             StageId = "stage-a",
@@ -610,6 +898,25 @@ public sealed class PlanEndpointsTests
         await app.StartAsync();
         return app;
     }
+
+    private static Operator CreateOperator(string id, string name, short rarity) => new()
+    {
+        Id = id,
+        Name = name,
+        Appellation = name,
+        Rarity = rarity,
+        Profession = "CASTER",
+        SubProfessionId = "corecaster",
+        Position = "RANGED",
+        Tags = ["DPS"],
+        AvatarUrl = $"https://example.test/{id}.png",
+        Data = JsonSerializer.SerializeToElement(new { operator_id = id, name }),
+        Status = "complete",
+        ContentHash = new string('a', 64),
+        SchemaVersion = 1,
+        SourceRevision = "source-revision",
+        UpdatedAt = DateTimeOffset.UtcNow
+    };
 
     private sealed class TestAuthenticationHandler(
         IOptionsMonitor<AuthenticationSchemeOptions> options,

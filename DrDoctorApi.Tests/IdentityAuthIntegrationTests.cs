@@ -6,6 +6,7 @@ using DrDoctorApi.Contracts.Plans;
 using DrDoctorApi.Endpoints;
 using DrDoctorApi.Models;
 using DrDoctorApi.Persistence;
+using DrDoctorApi.Storage;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Identity;
@@ -114,6 +115,9 @@ public sealed class IdentityAuthIntegrationTests
             .AddAuthentication(IdentityConstants.BearerScheme)
             .AddBearerToken(IdentityConstants.BearerScheme);
         builder.Services.AddAuthorization();
+        builder.Services.Configure<ThumbnailStorageOptions>(options =>
+            options.RootPath = Path.Combine(Path.GetTempPath(), $"drdoctor-auth-thumbs-{Guid.NewGuid():N}"));
+        builder.Services.AddSingleton<IPlanThumbnailStorage, LocalPlanThumbnailStorage>();
         builder.Services.ConfigureHttpJsonOptions(options =>
             PlanDocumentJson.Configure(options.SerializerOptions));
 

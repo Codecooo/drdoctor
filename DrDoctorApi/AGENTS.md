@@ -1,221 +1,275 @@
-# AGENT.md — DrDoctor ASP.NET Backend
+# AGENTS.md — DrDoctor ASP.NET Core Backend
 
-> **Purpose:** This file is the implementation brief for the coding agent building the DrDoctor MVP backend. Treat it as the product and engineering boundary unless the project owner explicitly changes it.
+> **Purpose:** Repository-level implementation guidance for the DrDoctor backend. This document defines the product scope, current architecture, data contracts, importer responsibilities, and engineering constraints. Follow it unless the project owner explicitly changes a decision.
 
-## 1. Project goal
+## 1. Product goal
 
-Build the backend for **DrDoctor**, a community application for creating, viewing, publishing, and forking visual Arknights deployment plans.
+DrDoctor is a community application for creating, discovering, publishing, forking, and discussing visual Arknights deployment strategies.
 
-The selected MVP is a **visual deployment planner**, not a battle simulator. A user selects a stage, places operators on its map, sets each operator's facing direction and deployment order, and optionally records recommended promotion, level, skill, skill level, mastery, and notes.
+The MVP is a **visual deployment planner**, not a battle simulator. A user selects a stage, places operators on its map, sets facing direction and deployment order, and optionally records promotion, level, skill, skill-level, mastery, and notes recommendations. Public plans form a browsable community library.
 
-The expected stack is:
+### Confirmed MVP capabilities
 
-- ASP.NET Core Web API and C#
-- PostgreSQL
-- Entity Framework Core with the Npgsql provider
-- ASP.NET Core Identity for user accounts and password handling
-- JSONB for imported stage documents and user-authored plan documents
-
-Build a **modular monolith**. The goal is a working, testable backend that can be integrated with the existing client, not an elaborate enterprise architecture.
-
-## 2. MVP scope
-
-### Required features
-
-1. Browse the imported stage catalog.
-2. Retrieve a stage and its normalized map/game data.
-3. Register and authenticate users.
+1. Browse and retrieve the imported stage catalog.
+2. Register and authenticate users with ASP.NET Core Identity.
+3. Browse and retrieve an imported operator catalog.
 4. Create, retrieve, update, and delete deployment plans.
-5. Store visual operator placements using logical map-grid coordinates.
-6. Store facing direction and deployment order for each placement.
-7. Store optional operator promotion, level, skill, skill-level, and mastery recommendations.
-8. Save plans as private by default.
-9. Publish and unpublish plans.
-10. Browse public plans, including plans associated with a stage.
-11. Fork a public plan into a new, independently editable plan owned by the current user.
-12. Enforce authentication, visibility, and ownership rules on the server.
-13. Provide a documented stage-data import process using output from the existing Python compiler.
+5. Store placements and recommendations in the versioned plan JSONB document.
+6. Save plans as private by default; publish and unpublish them.
+7. Browse/filter public plans.
+8. Fork a public plan into a separate plan owned by the current user.
+9. Associate each plan with the operators used by its placements.
+10. Allow authenticated users to star public plans (one star per user per plan; GitHub-style).
+11. Allow authenticated users to post flat comments on public plans.
+12. Categorize plans using administrator-curated tags.
+13. Allow owners to upload and remove a plan thumbnail.
+14. Import stage and operator datasets from the existing Python compiler output.
+15. Enforce ownership, visibility, and interaction rules server-side.
 
 ### Explicit non-goals
 
-Do not implement these as part of the MVP unless the project owner explicitly changes scope:
+Do not implement unless the project owner separately requests it:
 
-- Battle simulation, damage calculations, or combat resolution.
-- Enemy movement simulation or pathfinding.
-- Automated strategy solving or deployment optimization.
-- Skill activation timelines or automatic skill timing.
-- Full deployment legality checks or terrain-specific gameplay rules.
-- Comments, likes, ratings, reactions, bookmarks, or social feeds.
-- Collaborative or real-time editing.
-- Notifications.
-- Full plan revision history or version-control features.
-- Player account roster, owned-operator inventory, or recruitment simulation.
-- A complete operator encyclopedia or operator-data ingestion pipeline.
-- Microservices, message brokers, distributed caching, or a separate stage-data service.
+- Battle simulation, damage calculation, combat resolution, enemy movement, or pathfinding.
+- Automated strategy solving, deployment optimization, or legality simulation.
+- Timed skill activation or deployment timeline playback.
+- Terrain-specific placement rules beyond structural/map-bound checks already supported.
+- Nested/threaded comments or comment reactions.
+- Likes, ratings, bookmarks, following, notifications, direct messages, or collaborative editing.
+- Plan revision history/version-control beyond the existing fork relationship and JSON document version.
+- User-owned operator inventory, recruitment simulation, or account synchronization.
+- Microservices, message brokers, or distributed caching.
+- A second operator data producer. The Python compiler remains the authoritative source for the normalized operator catalog.
 
-A plan is a **human-authored visual arrangement and set of recommendations**. It is not a simulation result, a guarantee of success, or proof that the strategy is legal in-game.
+A plan is a human-authored arrangement and set of recommendations. It is not a simulation result or a guarantee that the strategy is legal or successful in-game.
 
-## 3. Agent workflow and repository rules
+## 2. Current repository architecture — preserve it
+
+The current backend repository is `Codecooo/drdoctor`. The API project is `DrDoctorApi`, with sibling projects `DrDoctorApi.Tests` and `DrDoctorApi.PostgresTests`.
+
+The current implementation uses:
+
+- .NET 11 / ASP.NET Core Web API.
+- Minimal API endpoint groups under `DrDoctorApi/Endpoints`.
+- PostgreSQL, EF Core, and Npgsql.
+- `ApplicationDbContext` derived from `IdentityDbContext<ApplicationUser, IdentityRole<Guid>, Guid>`.
+- ASP.NET Core Identity bearer-token endpoints.
+- Plan and stage request/response contracts under `DrDoctorApi/Contracts`.
+- EF configurations under `DrDoctorApi/Persistence/Configurations`.
+- EF migrations under `DrDoctorApi/Migrations`.
+- `StageDataImporter` under `DrDoctorApi/GameData/Import`.
+
+Do not replace minimal APIs with controllers, split the application into new projects, or upgrade frameworks/packages without a concrete need. Preserve existing route behavior and useful tests.
+
+The existing `Program.cs` supports the explicit CLI mode `--import-stages <compiler-output-directory>`. Keep it working for compatibility when implementing the expanded importer workflow.
+
+## 3. Agent workflow
 
 Before editing:
 
-1. Inspect the repository tree, solution, project files, existing coding conventions, configuration, tests, and README.
-2. Determine whether this is a new or existing backend. Preserve useful existing work.
-3. Inspect the current Python stage compiler output contract and representative generated stage JSON before implementing the importer or coordinate validation. Do not infer field names or map conventions from memory or examples alone.
-4. Identify the target .NET version and use package versions compatible with it. Do not upgrade the target framework without a reason.
-5. Summarize the existing state and a short implementation sequence before making broad changes.
+1. Inspect the complete solution/repository tree, project files, package versions, current migrations/model snapshot, README, endpoint contracts, and tests.
+2. Read this file and preserve the existing architecture.
+3. Inspect the existing stage importer and its tests before modifying it.
+4. Inspect the **current** `Codecooo/arknights-stage-compiler` README, manifest model/output code, normalized operator model, and representative generated `manifest.json`, stage JSON, and operator JSON. Do not invent field names or infer the compiler's output from old examples.
+5. Confirm the compiler version, stage schema version, and operator schema version from the actual artifacts provided to the agent. Current published compiler documentation describes compiler `0.1.0`, stage schema `3`, and operator schema `1`; verify them rather than hardcoding assumptions blindly.
+6. Summarize existing behavior, potential compatibility risks, and the implementation order before making broad changes.
 
 While implementing:
 
-- Work in small, buildable, testable milestones.
-- Do not replace working code just to match the suggested folder structure below.
-- Do not invent stage fields, operator data, game mechanics, or compiler behavior.
-- Keep the Python compiler as an external producer. Do not port it into C# or redesign it as backend work.
-- Do not add features outside the MVP scope.
-- Do not add NuGet packages without a concrete need; prefer established Microsoft and Npgsql packages.
-- Avoid generic repository layers that only wrap `DbSet<T>`.
-- Avoid interfaces and abstractions for every class. Introduce them when they separate a real boundary or improve testability.
-- Keep controllers thin; put application behavior in services/handlers appropriate to the existing architecture.
-- Keep EF Core entities separate from API request and response DTOs.
-- Use asynchronous I/O and propagate cancellation tokens where practical.
-- Use `DateTimeOffset` with UTC timestamps.
-- Never claim a build, migration, import, or test succeeded unless it was actually run and passed.
+- Make small, buildable, testable changes.
+- Do not rewrite working code just to match a suggested folder layout.
+- Keep the Python compiler separate; do not port it into C# or modify its output contract as a shortcut.
+- Do not invent game mechanics, operator metadata, or image URLs.
+- Keep EF entities separate from API DTOs.
+- Use async I/O and propagate cancellation tokens.
+- Use `DateTimeOffset` and UTC timestamps.
+- Derive user identity from the authenticated principal; never trust a client-supplied owner ID.
+- Do not add packages without a clear technical reason.
+- Do not add generic repository wrappers or abstractions for every service.
+- Never claim build, migration, importer, or tests passed unless actually executed.
 
-If the existing code or actual compiler output conflicts with this document, do not silently guess. Explain the conflict and choose the smallest safe resolution, or ask the project owner when the decision changes the product contract.
+If actual compiler output conflicts with this document, stop and explain the discrepancy. Prefer the verified artifact contract and the smallest safe compatibility change; do not silently reshape compiler output.
 
-## 4. Suggested solution organization
+## 4. Data ownership and source-of-truth rules
 
-Use this only as a starting point; adapt to the repository's existing structure.
+Keep these data boundaries explicit:
 
-```text
-src/
-├── DrDoctor.Api/
-│   ├── Controllers/            # or minimal API endpoints, consistently
-│   ├── Contracts/              # HTTP request/response DTOs
-│   ├── Middleware/
-│   └── Program.cs
-├── DrDoctor.Core/
-│   ├── Entities/
-│   ├── Enums/
-│   └── Interfaces/             # only meaningful boundaries
-├── DrDoctor.Application/
-│   ├── Stages/
-│   ├── Plans/
-│   └── Identity/
-└── DrDoctor.Infrastructure/
-    ├── Persistence/
-    │   ├── Configurations/
-    │   ├── Migrations/
-    │   └── AppDbContext.cs
-    ├── Identity/
-    └── GameData/
-        └── Import/
-tests/
-├── DrDoctor.UnitTests/
-└── DrDoctor.IntegrationTests/
-```
+| Data | Source of truth |
+|---|---|
+| Stage metadata and normalized stage mechanics | Compiler stage JSON; stored intact in `Stages.Data` JSONB |
+| Operator metadata, promotion phases, skills, asset URLs | Compiler operator JSON; stored intact in `Operators.Data` JSONB |
+| Deployment placements and recommendations | `Plans.Content` JSONB |
+| Operator IDs used by a plan | Derived from `Plans.Content.placements[*].operatorId`; materialized in `PlanOperators` for querying |
+| User stars | `PlanStars` rows |
+| User comments | `PlanComments` rows |
+| Curated tag catalog | `Tags` rows, seeded/managed by trusted admin tooling |
+| Plan-tag assignments | `PlanTags` rows |
+| Thumbnail image bytes | Storage provider, outside PostgreSQL |
+| Thumbnail metadata/storage key | `Plans` columns |
 
-Do not create empty projects or folders merely to reproduce this tree. A simpler structure is acceptable if responsibilities remain clear.
+Do not duplicate comments, stars, tags, operator names/portraits, or image binaries inside the plan JSONB document.
 
-## 5. Database design
+## 5. PostgreSQL model
 
-Use PostgreSQL with EF Core and Npgsql. The MVP has three application-level concepts:
+### 5.1 Identity users
 
-1. Identity users, managed by ASP.NET Core Identity.
-2. Stages, imported from the Python compiler.
-3. Plans, created and managed by users.
+Continue using `ApplicationUser : IdentityUser<Guid>`. Do not create a custom password/authentication implementation. The existing user model does not currently define a profile avatar; do not invent one as part of this task. DTOs may return `avatarUrl: null` only if the client contract needs a consistent optional field, but do not claim that a profile-image feature exists.
 
-Do not create relational tables for every tile, route, wave, spawn action, enemy, or nested compiler structure in the MVP.
+### 5.2 Stages
 
-### 5.1 Users and Identity
+Preserve the existing `Stages` table and its JSONB model. Existing columns include the upstream `StageId` primary key, lightweight metadata, `Status`, `Data`, `ContentHash`, `SchemaVersion`, `SourceRevision`, and `UpdatedAt`.
 
-- Use ASP.NET Core Identity with GUID keys, for example `IdentityUser<Guid>` and `IdentityRole<Guid>`.
-- A custom `ApplicationUser : IdentityUser<Guid>` may contain a minimal `CreatedAt` field if useful.
-- Do not implement password hashing, credential storage, or authentication cryptography manually.
-- Do not add elaborate profile fields, roles, or permissions without an MVP requirement.
-- Choose one authentication transport that fits the actual client and existing project: secure cookies for a suitable same-origin web client, or bearer tokens for the Flutter/mobile API client. Do not bolt on multiple authentication schemes without a requirement. Use supported framework/library facilities and document token/session lifetime and client storage assumptions.
+- Store the complete normalized compiler stage document in `Data`.
+- Keep stage records read-only through ordinary user APIs.
+- Keep stage import explicit; never run the importer on API startup or on normal requests.
+- Preserve idempotent import behavior, status handling, hash verification, path traversal protection, and per-stage failure reporting.
 
-### 5.2 `Stages` table
+### 5.3 Plans
 
-Use the upstream stage identifier as the primary key; it is not a generated GUID.
+Preserve the current `Plan` fields and behavior, including `Id`, `UserId`, `StageId`, `ParentPlanId`, `Title`, `Description`, `VideoUrl`, `Visibility`, `Content`, `ContentVersion`, `CreatedAt`, `UpdatedAt`, and `PublishedAt`.
 
-| Column | PostgreSQL type | Rules / purpose |
+Add nullable thumbnail metadata:
+
+| Column | PostgreSQL type | Purpose |
 |---|---|---|
-| `StageId` | `varchar(100)` | Primary key; upstream stage ID |
-| `Code` | `varchar(100)` | Nullable display/search code |
-| `Name` | `varchar(200)` | Nullable display name |
-| `Category` | `varchar(100)` | Nullable stage category |
-| `Status` | `varchar(30)` | Not null; preserve compiler completeness status |
-| `Data` | `jsonb` | Not null; complete normalized stage document |
-| `ContentHash` | `varchar(64)` | Not null; detect changed content |
-| `SchemaVersion` | `integer` | Not null; compiler schema version |
-| `SourceRevision` | `varchar(40)` | Not null; upstream game-data revision |
-| `UpdatedAt` | `timestamptz` | Not null; successful import/update time |
+| `ThumbnailKey` | `varchar(500)` nullable | Opaque object/storage key; never a client-supplied filesystem path |
+| `ThumbnailContentType` | `varchar(50)` nullable | Server-verified MIME type |
+| `ThumbnailUpdatedAt` | `timestamptz` nullable | Last successful replacement time |
 
-Requirements:
+Do not store image bytes or assume a public filesystem path in PostgreSQL.
 
-- Store the **normalized compiler document**, not raw upstream files presented as interpreted data.
-- Preserve the compiler's distinction between interpreted fields and unsupported/raw retained fields.
-- Preserve stage completeness status; do not treat partial data as complete.
-- Keep the full normalized document in `Data` JSONB. Extract only metadata needed for catalog search/filtering into relational columns.
-- Stage records are read-only through normal public API endpoints. Only the import process updates them.
-- Do not make the API invoke the Python compiler during startup or normal requests.
-- Do not assume every stage has every optional field or mechanic.
+Existing plan behavior remains:
 
-The current compiler contract is **schema version 3** according to the project context. Verify the actual compiler output and repository before implementing. Treat schema v3 as the expected input unless the project owner has advanced it. Reject or explicitly handle unsupported schema versions; never silently reinterpret an incompatible document.
+- Private by default.
+- Public plans readable anonymously.
+- Private plans readable only by their owner.
+- Only the owner may update, publish/unpublish, or delete.
+- Fork only a public plan.
+- A fork receives a new ID/owner/timestamps and independent JSONB content.
+- Parent deletion sets `ParentPlanId` to null; it must not delete forks.
+- Keep `PublishedAt` as the first-publication timestamp, preserving it across unpublish/republish.
+- Preserve plan document version 1 and its existing validation rules unless a separate versioned contract change is approved.
 
-### 5.3 `Plans` table
+### 5.4 Operators
 
-| Column | PostgreSQL type | Rules / purpose |
+Create an `Operators` catalog table whose primary key is the canonical compiler `operator_id` string. Use a bounded string key (currently expected to fit `varchar(100)`), not a generated GUID.
+
+Recommended relational columns:
+
+| Column | Type | Notes |
 |---|---|---|
-| `Id` | `uuid` | Primary key |
-| `UserId` | `uuid` | Required FK to Identity user |
-| `StageId` | `varchar(100)` | Required FK to `Stages.StageId` |
-| `ParentPlanId` | `uuid` | Nullable self-reference; source plan when forked |
-| `Title` | `varchar(150)` | Required |
-| `Description` | `text` | Nullable |
-| `Visibility` | `varchar(20)` | Required; `Private` or `Public` |
-| `Content` | `jsonb` | Required; versioned plan document |
-| `ContentVersion` | `integer` | Required; starts at `1` |
-| `CreatedAt` | `timestamptz` | Required |
-| `UpdatedAt` | `timestamptz` | Required |
-| `PublishedAt` | `timestamptz` | Nullable |
-| `VideoUrl` | `string` | Nullable |
+| `Id` | `varchar(100)` | Primary key; exact canonical compiler ID |
+| `Name` | `varchar(150)` | Required |
+| `Appellation` | `varchar(150)` | Required if present in the verified document contract |
+| `Rarity` | `smallint` | Required |
+| `Profession` | `varchar(50)` | Required |
+| `SubProfessionId` | `varchar(100)` | Required |
+| `Position` | `varchar(30)` | Required |
+| `Tags` | `text[]` | Required; empty array is valid |
+| `AvatarUrl` | `text` nullable | Extract from `assets.avatar_url`; null is valid |
+| `Data` | `jsonb` | Complete normalized operator JSON document |
+| `Status` | `varchar(20)` | Imported compiler result status (`complete` or `partial`) |
+| `ContentHash` | `varchar(64)` | SHA-256 of exact compiler output bytes |
+| `SchemaVersion` | `integer` | Operator schema version |
+| `SourceRevision` | `varchar(40)` nullable | Compiler source revision if supplied |
+| `UpdatedAt` | `timestamptz` | Last successful import/update time |
 
-Relationships and constraints:
+Verify the actual compiler output before finalizing relational requiredness/lengths. Keep all operator skills, phases, unlock conditions, ranks/masteries, skill icon URLs, and other catalog metadata in `Data` JSONB so information is not lost. The relational columns are a query projection, not a replacement for the full normalized document.
 
-- Every plan has exactly one owner and one stage.
-- A plan may have one parent plan; a parent may have many forks.
-- `ParentPlanId` must use `ON DELETE SET NULL`. Deleting a parent must not delete its forks.
-- Deleting a stage referenced by a plan must be restricted (`ON DELETE RESTRICT`).
-- Configure user-deletion behavior explicitly. If account deletion is implemented, cascading deletion of that user's plans is acceptable and must be tested.
-- Default visibility is `Private`.
-- `ContentVersion` must be positive.
-- Store the visibility value consistently as `Private` or `Public`; enforce allowed values in application validation and, where appropriate, a database check constraint.
-- Add indexes for `(StageId, Visibility)`, `(UserId, UpdatedAt DESC)`, and `ParentPlanId`.
-- An index on `Stages.ContentHash` may be useful for import comparisons.
-- Do not add bookmarks, likes, comments, or other tables within this MVP.
+The compiler currently documents operator schema version 1 with these fields:
 
-### 5.4 Relational data versus JSONB
+- `schema_version`, `operator_id`, `name`, `appellation`, `rarity`, `profession`, `sub_profession_id`, `position`, `tags`, `phases`, `skills`, and `assets.avatar_url`.
+- Each skill includes one-based `skill_index`, exact `skill_id`, unlock metadata, `normal_ranks`, `mastery_ranks`, and nullable `icon_url`.
+- `assets.avatar_url` and skill `icon_url` may legitimately be JSON null.
 
-Use relational columns for identity, ownership, stage references, visibility, publication metadata, and fork lineage.
+Do not reject an otherwise valid operator or skill because artwork is missing. Do not download, proxy, or store HellaAssets image binaries as part of importing the catalog. Preserve exact immutable image URLs from the compiler as metadata only.
 
-Use JSONB for:
+Import compiler results with status `complete` or `partial`. Count/report `skipped` records without importing them. Report `failed` records without creating invalid rows. Do not delete catalog rows merely because they are absent from a later import; that could break existing plan associations. If catalog-retirement behavior is needed, implement it explicitly and safely rather than cascading deletion.
 
-- The complete normalized stage document.
-- The user-authored deployment-plan document.
+### 5.5 PlanOperators
 
-Never keep authorization or ownership facts only inside JSONB. Do not prematurely normalize every nested stage structure into separate tables.
+Create `PlanOperators` as a relational projection of the distinct operator IDs in `Plans.Content.placements`.
 
-### 5.5 Entity mapping and JSON persistence
+- Composite primary key: `(PlanId, OperatorId)`.
+- `PlanId` FK to `Plans.Id`, cascade on plan deletion.
+- `OperatorId` FK to `Operators.Id`, restrict operator deletion.
+- Index `OperatorId` for reverse plan lookup.
+- Never accept `PlanOperators` as independently editable client data.
+- Synchronize it in the same database transaction as plan create/update/fork operations.
+- The existing validator rejects duplicate operator placements; preserve that policy unless the owner explicitly changes it.
+- Validate every placement's operator ID against the imported catalog before persisting a plan. An unknown operator is a validation error, not a silently omitted association.
 
-Choose a JSON persistence approach supported by the repository's actual .NET and Npgsql versions. `JsonDocument`/`JsonElement` or typed JSON mapping may be used, but ensure the chosen approach correctly handles serialization, deserialization, EF tracking, and document lifetime.
+When the operator catalog is imported, reconcile existing plans' `PlanOperators` from their JSONB content. If a plan references an operator missing from the catalog, report that plan-level reconciliation failure and do not silently discard its existing association rows.
 
-Keep strongly typed plan DTOs/models at the application boundary even if the EF entity stores JSON as a JSON document/element. Do not expose EF entities directly from API endpoints.
+### 5.6 PlanStars
 
-## 6. Deployment-plan JSON contract
+Create `PlanStars` with:
 
-`Plans.Content` contains a versioned document. The initial format is version `1`:
+- `PlanId uuid` FK to `Plans.Id`.
+- `UserId uuid` FK to `AspNetUsers.Id`.
+- `CreatedAt timestamptz`.
+- Composite primary key or unique constraint `(PlanId, UserId)`.
+- Index by `UserId` for a user's starred plans.
+
+One user can star a plan once. Star/unstar operations must be idempotent and safe under concurrent requests. Only authenticated users can star public plans. The server derives `UserId` from the authenticated principal. Do not accept a client-provided star count or create/update a numeric counter from the request.
+
+Do not add a denormalized `StarCount` column initially. Derive it from `PlanStars` in list/detail queries. A cached counter can be considered only after measured performance need and a tested consistency strategy.
+
+### 5.7 PlanComments
+
+Create `PlanComments` with:
+
+- `Id uuid` primary key.
+- `PlanId uuid` FK to `Plans.Id`.
+- `UserId uuid` FK to `AspNetUsers.Id`.
+- `Content varchar(2000)` required, trimmed and non-whitespace.
+- `CreatedAt timestamptz` required.
+- `UpdatedAt timestamptz` nullable.
+- `DeletedAt timestamptz` nullable for soft deletion.
+- Index `(PlanId, CreatedAt DESC)`; use a filtered/partial index for non-deleted comments if supported by the provider/migration.
+
+Comments are flat. Do not add parent/reply columns. Only authenticated users can comment on public plans. Only the comment author may edit/delete their own comment. Exclude soft-deleted comments from normal content responses and counts. Preserve comment rows when a plan becomes private; hide them through the plan's visibility rules. Republishing can make existing comments visible again.
+
+### 5.8 Tags and PlanTags
+
+Use a curated tag catalog. Ordinary users can assign existing active tags but cannot create, rename, deactivate, or delete tags.
+
+`Tags`:
+
+- `Id uuid` primary key.
+- `Name varchar(50)` required.
+- `Slug varchar(60)` required and unique.
+- `Description varchar(250)` nullable.
+- `IsActive boolean` required, default true.
+- `DisplayOrder integer` required.
+
+`PlanTags`:
+
+- Composite key `(PlanId, TagId)`.
+- Plan FK cascades on plan deletion.
+- Tag FK restricts deletion; deactivate tags instead of deleting them.
+- Index `TagId`.
+
+Seed curated tags idempotently with stable IDs or deterministic slug-based upsert behavior. Initial product suggestions: `1p-relay`, `low-rarity`, `afk`, `boss-kill`, `trust-farming`, `challenge-mode`, `event-stage`, `risk-18-plus`, `fast-clear`, and `no-6-star`. These are initial seed data, not a permanently closed enum.
+
+On plan create/update, treat `TagIds` as the complete desired assignment set. Reject unknown or inactive tag IDs. A missing/empty list on an update clears assignments; document this full-replacement behavior.
+
+For a fork, copy the source plan's current tag assignments (subject to those tags still being active), but do not copy comments or stars. Do not reuse the source plan's thumbnail storage key; the fork starts without a thumbnail and can upload its own.
+
+### 5.9 Delete behavior
+
+Configure EF relationships explicitly and test them against PostgreSQL:
+
+- Deleting a plan cascades its `PlanStars`, `PlanComments`, `PlanOperators`, and `PlanTags`.
+- Deleting an operator is restricted while referenced by `PlanOperators`.
+- Deleting a tag is restricted while referenced by `PlanTags`; deactivation is preferred.
+- Deleting a parent plan sets child `ParentPlanId` to null; do not cascade-delete forks.
+- User deletion behavior must be explicit and consistent with Identity/account-deletion policy. Do not create accidental cascade paths.
+- Stage deletion remains restricted while plans reference it.
+
+## 6. Plan document v1 and operator validation
+
+The existing plan document v1 remains the authoritative deployment content. Its shape is:
 
 ```json
 {
@@ -241,314 +295,270 @@ Keep strongly typed plan DTOs/models at the application boundary even if the EF 
 }
 ```
 
-### 6.1 Document fields
+Maintain current rules: supported version 1 only; empty placement array valid; unique placement IDs; unique operator IDs unless product policy changes; non-empty operator IDs; non-negative integer coordinates; cardinal direction `Up`, `Right`, `Down`, `Left`; positive unique deployment orders; recommendation range/pairing rules; JSON size and placement limits; coordinate validation only when stage data supports it.
 
-- `version`: required integer. Initial supported version is `1`.
-- `placements`: required array. An empty array is valid.
-- `notes`: optional plan-wide notes.
+New/updated/forked plans must also validate that each placement `operatorId` exists in `Operators`. Validate distinct IDs with one efficient database query. The JSONB document remains the source of truth; names, rarity, portraits, and skills must not be copied into each placement.
 
-### 6.2 Placement fields
+## 7. Compiler importers — critical requirement
 
-- `id`: required unique identifier within this plan document.
-- `operatorId`: required non-empty operator/catalog identifier.
-- `position.x`: required non-negative integer grid column.
-- `position.y`: required non-negative integer grid row.
-- `direction`: required cardinal direction: `Up`, `Right`, `Down`, or `Left`.
-- `deploymentOrder`: required positive integer describing relative deployment order.
-- `recommendation`: optional operator investment/skill recommendation.
-- `notes`: optional placement-specific notes.
+The backend must import **both stages and operators** from one Python compiler output directory. Do not forget the importer when changing the database model.
 
-For the initial MVP, require deployment-order values to be unique within a plan unless the product owner explicitly chooses to support simultaneous placements. Do not infer a time duration from deployment order.
-
-Default to rejecting duplicate `operatorId` values within one plan unless the product owner confirms that repeated instances are a required use case. Keep this rule isolated so it can be changed later.
-
-### 6.3 Recommendation fields
-
-All fields are optional:
-
-- `promotion`: `E0`, `E1`, or `E2`.
-- `level`: recommended operator level; validate basic positive/range constraints only when authoritative operator data is available.
-- `skillIndex`: one-based skill slot index.
-- `skillLevel`: recommended skill rank, from `1` through `7`.
-- `mastery`: recommended mastery rank, from `0` through `3`.
-
-Validation rules:
-
-- `skillIndex` and `skillLevel` must either both be present or both be absent.
-- Prefer requiring a selected skill when `mastery` is supplied.
-- Validate basic numeric ranges.
-- Do not claim that an operator has a particular skill or mastery option without an authoritative operator catalog.
-- Do not duplicate operator names, portraits, rarity, class, or full skill descriptions in every placement. Those belong to a future operator catalog/data source.
-- Recommendations are user-authored suggestions, not account requirements or verified operator builds.
-
-### 6.4 Coordinate convention
-
-The intended plan coordinate convention is logical map-grid coordinates, not screen pixels:
-
-- `(0, 0)` is the top-left grid cell.
-- `x` increases to the right.
-- `y` increases downward.
-- Coordinates are integer tile positions.
-
-**Before implementation, inspect representative schema-v3 compiler output and verify its map grid ordering and coordinate representation.** Do not assume an upstream array index automatically equals an `(x, y)` coordinate. If the compiler's convention differs, document and implement one explicit conversion at the import/API boundary so the client and stored plan contract agree.
-
-Validate coordinates against map bounds and existing tile positions only when the imported stage document provides enough reliable information to do so. Do not implement terrain-specific deployment legality or other gameplay rules.
-
-### 6.5 Versioning and serialization
-
-- Keep the database `ContentVersion` consistent with JSON `version`.
-- Reject unsupported plan document versions rather than interpreting them as v1.
-- If the plan format changes, add an explicit conversion/migration strategy.
-- Plan document versioning is independent of stage compiler `SchemaVersion`.
-- Serialize enums as strings (`Right`, `E2`), not numeric enum ordinals.
-- Configure `System.Text.Json` consistently for request parsing, response output, and persisted documents.
-- Apply reasonable JSON size and placement-count limits.
-
-## 7. Stage compiler integration
-
-The Python compiler is a separate project and remains the source of normalized stage documents. Expected output layout:
+Current compiler repository: `https://github.com/Codecooo/arknights-stage-compiler`.
+Current documented output layout:
 
 ```text
-output/
+<compiler-output>/
 ├── manifest.json
-└── stages/
-    ├── <stage-id>.json
-    └── ...
+├── stages/
+│   └── <stage-id>.json
+└── operators/
+    └── <operator-id>.json
 ```
 
-Implement a separate importer entry point (for example, a CLI command or dedicated importer mode). Do not import all stage files on every API request.
+Current documented versions: compiler `0.1.0`, stage schema version `3`, operator schema version `1`. Always verify the actual manifest and document files supplied to the implementation environment.
 
-Importer responsibilities:
+### 7.1 Preserve and extend StageDataImporter
 
-1. Read and parse the manifest.
-2. Check the compiler/schema version against supported versions.
-3. Read each stage document.
-4. Validate required document structure and metadata.
-5. Extract relational columns only from fields verified in the actual output contract.
-6. Store the complete normalized stage document in `Stages.Data`.
-7. Store source revision, schema version, content hash, status, and update time.
-8. Report imported, unchanged, skipped, and failed records.
-9. Be idempotent: importing the same dataset twice must not create duplicate stages or unnecessary content changes.
-10. Avoid deleting all existing stage records before the incoming dataset has been validated.
+The existing `StageDataImporter` already validates compiler/stage schema versions, manifest entries, SHA-256, stage metadata, relative output paths, and per-stage failures, and supports idempotent upserts. Preserve these behaviors and its tests. Do not regress `--import-stages <directory>`.
 
-For the MVP, a straightforward upsert-based importer is enough. Do not build a complex dataset activation, rollback, or multi-version platform unless required.
+### 7.2 Add OperatorDataImporter
 
-If one stage is malformed, report it and continue with other independent stages when safe. Never silently report a failed stage as imported. Do not discard unknown normalized fields when storing a stage document.
+Add a separate importer for manifest `operators` and `operators/<operator-id>.json`. It must:
 
-## 8. API surface
+1. Parse and validate the same compiler manifest; require the declared operator schema version supported by the backend.
+2. Handle manifest result statuses explicitly: import `complete` and `partial`; count `skipped`; report `failed`; reject unknown statuses.
+3. Require `output` and SHA-256 for importable entries; skipped entries must not require output files.
+4. Apply the same relative-path/path-traversal protections as `StageDataImporter`.
+5. Verify SHA-256 against the exact operator JSON bytes before parsing.
+6. Parse and validate operator JSON schema version and ensure document `operator_id` exactly matches manifest `operator_id` and filename identity.
+7. Map query/display fields (`name`, `appellation`, `rarity`, `profession`, `sub_profession_id`, `position`, `tags`, `assets.avatar_url`) to relational columns.
+8. Store the full operator document unchanged/faithfully in JSONB, including phases, skill slots, unlocks, normal ranks, mastery ranks, and nullable skill icon URLs.
+9. Accept null `assets.avatar_url` and null skill `icon_url`; missing artwork must never invalidate an otherwise valid operator/skill.
+10. Upsert idempotently using content hash/schema/source revision; distinguish imported, updated, unchanged, skipped, and failed counts.
+11. Continue independent records after an individual file failure, and return a non-zero CLI exit code if failures occur.
+12. Avoid making network calls or downloading image binaries. The compiler has already resolved remote asset metadata.
+13. Do not delete operators absent from a later manifest; protect existing plan references.
+14. Log useful diagnostics without logging large JSON documents or secrets.
 
-Implement these MVP endpoints, adapting route conventions to the existing solution while preserving behavior:
+Use a nullable `AvatarUrl`. Do not create fake avatar or skill icon URLs or local placeholder files. The client renders its generic placeholders when URLs are null.
+
+### 7.3 Synchronize existing plans after operator import
+
+After successfully importing operator records, reconcile `PlanOperators` for existing plans from `Plans.Content`:
+
+- Parse each plan document with the existing plan JSON options/contract.
+- Extract distinct placement operator IDs.
+- Verify all referenced IDs exist in `Operators`.
+- Upsert the exact relation set transactionally per plan.
+- Empty placements should result in no `PlanOperators` rows.
+- If any referenced ID is missing or a legacy document is malformed, report the plan ID and reason; do not silently drop relation rows or falsely report successful reconciliation.
+- Make this reconciliation idempotent and test it.
+
+For newly created, updated, and forked plans, synchronize their `PlanOperators` as part of the same transaction as the plan changes. Do not rely on a future catalog import to update ordinary plan writes.
+
+### 7.4 Combined import command
+
+Keep the existing `--import-stages <directory>` command working. Add `--import-operators <directory>` and a recommended `--import-game-data <directory>` command that runs both importers against the same compiler output and prints a combined report.
+
+The combined command must:
+
+- Import stages and operators without silently skipping either dataset.
+- Report stage and operator imported/updated/unchanged/skipped/failed counts separately.
+- Report plan-operator reconciliation results.
+- Exit non-zero if either importer has failures or reconciliation failures.
+- Not be invoked automatically during API startup or ordinary requests.
+- Use the existing connection-string configuration and cancellation/exit-code conventions.
+
+If the compiler manifest lacks operator data, `--import-game-data` must fail clearly rather than pretending the catalog is populated. The stage-only compatibility command may continue to import stage-only data.
+
+## 8. API contract
+
+Keep minimal APIs and the current `/api` route style. Return DTOs, never EF entities.
+
+### 8.1 Plans
+
+Preserve existing routes and add/extend:
+
+| Method | Route | Access | Behavior |
+|---|---|---|---|
+| `GET` | `/api/plans/mine` | Authenticated | Owner's paginated plan list, including community metadata |
+| `GET` | `/api/plans/public` | Anonymous | Public discovery list with filters and sorting |
+| `GET` | `/api/plans/{planId}` | Public plan or owner | Full plan content and metadata |
+| `POST` | `/api/plans` | Authenticated | Create private plan; accepts `TagIds` |
+| `PUT` | `/api/plans/{planId}` | Owner | Update editable fields/content/tag set and synchronize operators |
+| `PUT` | `/api/plans/{planId}/publish` | Owner | Publish |
+| `PUT` | `/api/plans/{planId}/unpublish` | Owner | Unpublish |
+| `POST` | `/api/plans/{planId}/fork` | Authenticated; source must be public | Create independent private copy |
+| `DELETE` | `/api/plans/{planId}` | Owner | Delete owned plan and dependent relational data |
+
+Public list filters: `stageId`, repeated `tag` slug values, and repeated `operatorId` values. Initial multiple-filter semantics are OR within each repeated filter collection (match any requested tag and any requested operator); stage filter is AND with those groups. Document this behavior. Sorting: `newest` (default), `popular` (star count descending), and `updated`. Use stable secondary ordering by ID/publication time. Never include private plans.
+
+### 8.2 List/detail response metadata
+
+Plan list/detail DTOs should expose:
+
+- Existing plan identity/title/stage/description/video/visibility/version/timestamps.
+- Author summary containing user ID and username. Do not fabricate profile fields absent from `ApplicationUser`.
+- `thumbnailUrl` using the authorized API thumbnail route, not a raw local filesystem path.
+- Operators used (operator ID, name, rarity, avatar URL), ordered by first placement/deployment order where practical. Do not include full operator JSON for every card.
+- Assigned tags (ID, name, slug).
+- `starCount`, `commentCount` (excluding deleted comments), and `isStarred` for the current user.
+- For anonymous requests, `isStarred` is false.
+
+Calculate counts and `isStarred` in database projections/subqueries. Do not load complete JSONB content for card listings. Do not add denormalized counters without a measured need.
+
+The full plan detail response additionally includes the complete versioned `Content` JSONB DTO.
+
+### 8.3 Stars
 
 | Method | Route | Access |
 |---|---|---|
-| `GET` | `/api/stages` | Public |
-| `GET` | `/api/stages/{stageId}` | Public |
-| `GET` | `/api/stages/{stageId}/plans` | Public plans only |
-| `GET` | `/api/plans/{id}` | Public plan or owner |
-| `POST` | `/api/plans` | Authenticated |
-| `PUT` | `/api/plans/{id}` | Owner only |
-| `DELETE` | `/api/plans/{id}` | Owner only |
-| `POST` | `/api/plans/{id}/fork` | Authenticated; source public, or own plan if supported |
-| `GET` | `/api/users/me/plans` | Authenticated |
+| `PUT` | `/api/plans/{planId}/star` | Authenticated, public plan only |
+| `DELETE` | `/api/plans/{planId}/star` | Authenticated, public plan only |
 
-Authentication endpoints must use ASP.NET Core Identity or a thin, deliberate API layer around Identity. Do not create a custom password system.
+No request body. Derive current user ID from claims. PUT is idempotent; DELETE is idempotent. The unique composite key prevents duplicates, including races. Return `{ isStarred, starCount }` after the operation. Private plans should not be starable; inaccessible plans follow the API's consistent 404 information-disclosure policy.
 
-### 8.1 Stage endpoints
+### 8.4 Flat comments
 
-- Stage listing must be paginated.
-- Return lightweight stage-list DTOs; do not return every large stage JSON document in a catalog listing.
-- The stage detail endpoint returns the normalized stage document and its schema/source metadata.
-- Filters should use metadata that actually exists in imported data.
+| Method | Route | Access |
+|---|---|---|
+| `GET` | `/api/plans/{planId}/comments?page=1&pageSize=20` | Public plan only |
+| `POST` | `/api/plans/{planId}/comments` | Authenticated, public plan only |
+| `PATCH` | `/api/plans/{planId}/comments/{commentId}` | Comment author; plan must remain public |
+| `DELETE` | `/api/plans/{planId}/comments/{commentId}` | Comment author; plan must remain public |
 
-### 8.2 Plan authorization and visibility
+- Paginate with bounded page size; use a consistent ordering (document newest-first or oldest-first).
+- Comment body is plain text, trimmed, non-empty, maximum 2,000 characters.
+- The server assigns comment ID, user ID, and timestamps.
+- Author can edit; set `UpdatedAt`.
+- Delete is soft-delete using `DeletedAt`; hide deleted content from normal responses and counts.
+- No replies, markdown rendering service, mentions, or reactions in this task.
+- Authenticated users may comment on any public plan, including their own.
 
-- Private plans are visible only to their owner.
-- Public plans are readable anonymously.
-- Only the owner can edit, publish/unpublish, or delete a plan.
-- Always derive `UserId` from the authenticated principal. Never trust a client-supplied owner ID.
-- Public stage-plan listings must never include private plans.
-- Users may fork public plans. Forking one's own private plan may be supported, but document and test the policy.
-- A fork receives a new ID and the current user as owner.
-- A fork retains the source stage and copies the plan content as an independent snapshot.
-- Editing a fork must not change its parent.
-- Deleting a parent must not delete its forks.
-- Do not recursively copy the parent’s fork tree.
+### 8.5 Tags
 
-### 8.3 Plan create/update behavior
+| Method | Route | Access |
+|---|---|---|
+| `GET` | `/api/tags` | Public; return active tags ordered by `DisplayOrder`, then name |
+| `GET` | `/api/tags/{slug}` | Public; active tag only |
 
-- Validate that the stage exists before creating a plan.
-- Validate the plan document and supported version.
-- Server-assign plan ID, owner, timestamps, initial visibility, and content version.
-- On update, preserve immutable fields such as `Id`, `UserId`, `CreatedAt`, `StageId` (unless stage reassignment is deliberately supported), and `ParentPlanId`.
-- Update `UpdatedAt` only after a successful modification.
-- Default new plans to `Private`.
-- Define publication timestamp semantics consistently. Prefer recording the first publication time and preserving it after unpublishing; document and test the chosen behavior.
-- Return request/response DTOs, never EF Core entities.
+No user-facing create/update/delete endpoints are needed. Use an idempotent seed process/migration for the initial curated tags. Tag assignment is done through `TagIds` on create/update. Validate IDs are known and active.
 
-### 8.4 HTTP behavior
+### 8.6 Operators
 
-Use appropriate status codes:
+| Method | Route | Access |
+|---|---|---|
+| `GET` | `/api/operators` | Public, paginated/filterable catalog |
+| `GET` | `/api/operators/{operatorId}` | Public operator detail |
 
-- `200 OK` for successful reads and updates.
-- `201 Created` for creation and forking.
-- `204 No Content` for successful deletion.
-- `400 Bad Request` for malformed input and validation errors.
-- `401 Unauthorized` for unauthenticated access.
-- `403 Forbidden` or `404 Not Found` for unauthorized-resource access; choose one information-disclosure policy and apply it consistently.
-- `404 Not Found` for missing resources.
-- `409 Conflict` for relevant concurrency or conflicting operations.
+Expose relational summary fields in list results and the complete normalized operator DTO/document in detail. Filter only on fields actually imported (for example profession, rarity, position). Do not make operator catalog mutations available to ordinary users. Operator updates come from the importer.
 
-Use consistent Problem Details responses. Do not return stack traces, SQL, secrets, or internal filesystem paths to clients.
+### 8.7 Thumbnail upload/serve/delete
 
-## 9. Validation boundary
+| Method | Route | Access | Behavior |
+|---|---|---|---|
+| `PUT` | `/api/plans/{planId}/thumbnail` | Owner | Upload or replace multipart image |
+| `GET` | `/api/plans/{planId}/thumbnail` | Public plan or owner | Stream current thumbnail; return 404 if absent/inaccessible |
+| `DELETE` | `/api/plans/{planId}/thumbnail` | Owner | Remove thumbnail reference and stored object |
 
-Implement structural and data-integrity validation, not battle simulation.
+Use a storage abstraction with a local persistent implementation for development; design it so an object-store provider can replace the filesystem without changing business logic. Store only an opaque key and verified content type in PostgreSQL. Do not expose local paths or serve a private plan's thumbnail anonymously.
 
-Minimum checks:
+Upload rules:
 
-- Supported plan document version.
-- Required document and placement fields.
-- Unique placement IDs.
-- Non-empty operator IDs.
-- Non-negative coordinates.
-- Valid cardinal direction.
-- Positive and, initially, unique deployment order.
-- Valid basic recommendation ranges.
-- `skillIndex` and `skillLevel` supplied together.
-- Valid stage reference.
-- Coordinates within map bounds/existing cells when reliable map information exists.
+- Max 5 MiB initially.
+- Accept JPEG, PNG, and WebP only; reject SVG and arbitrary files.
+- Verify file signatures rather than trusting extension or client MIME header.
+- Generate storage keys on the server; never use the original filename as a path.
+- Keep storage outside PostgreSQL and outside ephemeral container layers in production.
+- On replacement, successfully store the new image and update DB metadata before deleting the old blob. Clean up the new blob if DB persistence fails. Log/retry orphan cleanup failures.
+- Ensure plan deletion also attempts to remove the associated blob; storage cleanup failure must be observable and must not return a success claim that the blob was removed.
 
-Do not reject a plan merely because a stage contains unsupported mechanics. Do not infer deployment legality from tile types. Clearly distinguish structural validation from game-rule validation in documentation and API errors.
+Avoid adding an image-processing dependency unless the task explicitly requires resizing. The initial MVP may store validated originals and let the client display them in a fixed thumbnail container.
 
-## 10. Security and operational requirements
+## 9. EF Core, transactions, and consistency
 
-- Use ASP.NET Core Identity for credential management.
-- Use HTTPS outside local development.
-- Keep secrets in environment variables or a suitable secret store; never commit credentials.
-- Configure CORS for actual client origins. Do not combine unrestricted wildcard origins with credentials.
-- Enforce authorization server-side, not only in the client.
-- Do not expose importer operations publicly without suitable authentication/authorization.
-- Normal users must not modify stage catalog records.
-- Use EF Core parameterized queries; never concatenate user input into SQL.
-- Set sensible request-body, JSON-document, and placement-count limits.
-- Use structured server-side logging for failures, without logging passwords, tokens, or sensitive authentication material.
-- Configure database connection pooling and environment-specific settings using framework/provider defaults unless measurements require tuning.
+- Add explicit `IEntityTypeConfiguration<T>` for new entities.
+- Use composite keys/unique constraints for join tables and stars.
+- Configure all delete behaviors explicitly.
+- Use transactions for plan JSONB + PlanOperators + PlanTags changes.
+- Synchronize operator and tag associations from authoritative inputs; do not mutate them in detached non-transactional follow-up requests.
+- Avoid N+1 queries in list/detail/comment/operator endpoints.
+- Use no-tracking projections for read-only listing endpoints.
+- Ensure popular sorting counts stars from `PlanStars` and comment counts exclude soft-deleted comments.
+- Avoid duplicate star races by using the database constraint and handling unique-violation/idempotent behavior safely.
+- Avoid returning EF entity graphs directly.
+
+## 10. Migrations and backwards compatibility
+
+- Add a new EF Core migration; do not rewrite the existing applied migration history casually.
+- Update the model snapshot.
+- Preserve existing stages and plans, plan JSONB v1, current routes, Identity setup, and `--import-stages` behavior.
+- New join tables begin empty on migration. The operator importer must backfill/synchronize `PlanOperators` for existing plans once the catalog is available.
+- Do not fabricate an operator catalog from existing plan placements; import canonical operator records from compiler output first.
+- Document migration and combined import order.
 
 ## 11. Testing expectations
 
-Tests are required. Never state that tests pass unless they were actually executed and passed.
+Do not rely exclusively on EF Core InMemory for relational constraints, JSONB, migrations, concurrent stars, or provider-specific queries. Use the existing `DrDoctorApi.PostgresTests` Testcontainers PostgreSQL suite for database behaviors.
 
-### Unit tests
+### Importer tests
 
-At minimum cover:
+- Existing stage importer tests continue to pass.
+- Operator manifest/schema version validation.
+- Complete and partial operators import; skipped records are counted; failed/malformed records are reported.
+- SHA-256 validation and safe output path checks.
+- Operator ID agreement between manifest, filename, and document.
+- Nullable avatar URL and null skill icon URLs are accepted.
+- Full operator JSONB is preserved through import/round trip.
+- Reimport is idempotent; changed hashes update records.
+- One invalid operator does not prevent independent valid operators from importing.
+- Operators absent from a later manifest are not deleted.
+- Existing plans' PlanOperators are synchronized after operator import.
+- Missing referenced catalog IDs report reconciliation failures without silently deleting old links.
+- Combined import reports both stage and operator results and exits nonzero on failures.
 
-- Valid plan document.
-- Unsupported plan document version.
-- Empty placements array.
-- Duplicate placement IDs.
-- Duplicate operator placement policy.
-- Invalid direction.
-- Negative coordinates.
-- Invalid or duplicate deployment order.
-- Invalid recommendation values.
-- `skillIndex` / `skillLevel` pairing.
-- Invalid or missing stage reference behavior.
-- Coordinate bounds behavior for stages with known map dimensions.
+### Plan/community tests
 
-### Integration tests
+- Create/update/fork synchronizes PlanOperators and PlanTags transactionally.
+- Unknown operator IDs are rejected; repeated operator IDs continue to follow existing validator policy.
+- Tag assignment accepts active IDs and rejects unknown/inactive IDs; update replaces full tag set.
+- Fork copies tags and document; fork gets independent operator associations; it does not copy comments/stars/thumbnail.
+- Star is idempotent; unique `(PlanId, UserId)` enforced; concurrent requests do not duplicate rows.
+- Anonymous and non-owner users cannot star or comment on private plans.
+- Public plan can be starred/commented on by authenticated users.
+- Owner can edit/delete own comment; other users cannot.
+- Soft-deleted comments are excluded from normal list/count.
+- Unpublishing hides comments/stars from public API but retains records.
+- Public discovery never returns private plans and filters by stage/tag/operator correctly.
+- Popular sort is based on actual star count; `isStarred` is user-specific.
+- Thumbnail upload validates content type/signature/size; owner authorization; GET visibility; replacement cleanup; deletion behavior.
+- Existing plan CRUD/publish/fork and stage endpoint tests remain green.
+- PostgreSQL migration applies to a fresh database and to the existing schema without data loss.
 
-At minimum cover:
+## 12. Documentation and completion report
 
-- Identity registration and authentication flow.
-- Stage list and stage detail.
-- Stage import idempotency.
-- Create plan while authenticated.
-- Plan is private by default.
-- Private plan is inaccessible to another user and anonymous clients.
-- Public plan is accessible anonymously.
-- Non-owner cannot update or delete a plan.
-- Owner can update and delete their plan.
-- Fork creates a plan owned by the second user.
-- Fork content is independent from its parent.
-- Fork preserves the stage association and parent reference.
-- Public stage-plan listing excludes private plans.
-- Deleting a parent does not delete its forks.
-- PostgreSQL JSONB serialization/deserialization works as expected.
+Update `DrDoctorApi/README.md` to document:
 
-Prefer a real PostgreSQL test instance/container for EF Core integration tests. Do not rely exclusively on EF Core's in-memory provider for relational behavior, migrations, constraints, JSONB, or PostgreSQL-specific queries.
+- .NET 11 and PostgreSQL setup.
+- migrations.
+- authentication.
+- stage-only, operator-only, and combined import commands.
+- the expected compiler manifest/output layout and supported versions.
+- operator catalog import semantics and nullable artwork behavior.
+- plan/operator/tag/comment/star/thumbnail data contracts.
+- thumbnail storage configuration and persistent production storage requirement.
+- new API routes and access rules.
+- unit and PostgreSQL test commands.
 
-## 12. Documentation and developer experience
+At completion, report:
 
-The repository README must explain:
+1. Features implemented and anything incomplete.
+2. Schema/entity relationships and notable decisions.
+3. Migration name and commands actually run.
+4. Import commands and a real compiler-output import result if available.
+5. Files added/changed.
+6. Build, test, and PostgreSQL test commands actually executed, with results.
+7. Tests/import scenarios not run and why.
+8. Remaining limitations and operational notes.
 
-- Prerequisites and target .NET version.
-- Required configuration/environment variables.
-- How to run PostgreSQL locally.
-- How to apply EF Core migrations to a fresh database.
-- How to run the API.
-- How to import compiler output.
-- The expected compiler schema version and input folder layout.
-- How to run unit and integration tests.
-- Authentication approach and local testing flow.
-- Main API endpoints and plan JSON contract.
-- Known MVP limitations, especially the absence of simulation and pathfinding.
-
-Provide safe example configuration without real secrets. Include an example compiler import command using a configurable input path; do not hardcode a developer-specific absolute path.
-
-## 13. Expected final outcome / definition of done
-
-Do not declare the backend complete merely because the solution compiles. The MVP is complete when the following are demonstrated end to end.
-
-### Database and setup
-
-- PostgreSQL schema is created using EF Core migrations.
-- Identity uses GUID keys.
-- Stages and Plans have the expected relationships, constraints, delete behavior, and indexes.
-- Stage and plan JSON documents persist and round-trip correctly as JSONB.
-- A fresh development database can be created using documented instructions.
-
-### Stage catalog
-
-- A developer can import representative output from the existing Python compiler.
-- The importer checks the manifest and supported schema version.
-- At least a representative set of real compiler-generated stages can be imported.
-- Re-importing the same output is safe and idempotent.
-- The API returns lightweight stage listings and complete normalized stage detail documents.
-- Partial/unsupported compiler data is not falsely represented as fully interpreted data.
-
-### Deployment plans and community workflow
-
-- A user can register and authenticate.
-- The user can create a plan for an imported stage.
-- The plan stores at least two operator placements with different positions and directions.
-- The plan stores deployment order and optional promotion/skill recommendations.
-- The user can retrieve and update the plan without losing JSON content.
-- New plans are private by default.
-- The owner can publish and unpublish a plan.
-- An anonymous client can retrieve a public plan.
-- A second user can fork the public plan.
-- The fork belongs to the second user and references its parent.
-- Editing the fork does not alter the original.
-- The second user cannot retrieve or modify the first user's private plans.
-
-### Quality
-
-- Unit and integration tests cover the critical behavior above.
-- Build and test commands have been run and their actual results reported.
-- README and API contract documentation are current.
-- No simulation, pathfinding, or other explicitly deferred feature is required for completion.
-
-## 14. Required completion report from the agent
-
-At the end of the task, report:
-
-1. Implemented features and any incomplete requirements.
-2. Important architecture and schema decisions.
-3. Projects and significant files added or changed.
-4. EF Core migration commands and setup instructions.
-5. Stage import command and an example invocation.
-6. Build and test commands actually executed, with pass/fail results.
-7. Any test or import cases not run and why.
-8. Known limitations and deferred features.
-
-Do not claim success based solely on generated code or an unexecuted test suite. If a requirement could not be completed, state it plainly and explain the remaining work.
+Do not claim that a migration was applied, compiler data imported, storage verified, or tests passed unless it was actually run and the result observed.

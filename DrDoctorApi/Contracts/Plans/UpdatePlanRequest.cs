@@ -9,4 +9,6 @@ public sealed record UpdatePlanRequest
     public string? VideoUrl { get; init; }
 
     public PlanDocumentDto? Content { get; init; }
+
+    public IReadOnlyList<Guid>? TagIds { get; init; }
 }

@@ -30,6 +30,12 @@ public sealed class Plan
 
     public DateTimeOffset? PublishedAt { get; set; }
 
+    public string? ThumbnailKey { get; set; }
+
+    public string? ThumbnailContentType { get; set; }
+
+    public DateTimeOffset? ThumbnailUpdatedAt { get; set; }
+
     public ApplicationUser User { get; set; } = null!;
 
     public Stage Stage { get; set; } = null!;
@@ -37,4 +43,12 @@ public sealed class Plan
     public Plan? ParentPlan { get; set; }
 
     public ICollection<Plan> Forks { get; } = new List<Plan>();
+
+    public ICollection<PlanOperator> PlanOperators { get; } = new List<PlanOperator>();
+
+    public ICollection<PlanStar> PlanStars { get; } = new List<PlanStar>();
+
+    public ICollection<PlanComment> PlanComments { get; } = new List<PlanComment>();
+
+    public ICollection<PlanTag> PlanTags { get; } = new List<PlanTag>();
 }

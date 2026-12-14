@@ -17,7 +17,7 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261214053755_AddPlanVideoUrl";
+    public override string LastMigrationId => "20261214164354_AddOperatorCatalogAndCommunityFeatures";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -93,6 +93,86 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("AspNetUsers");
             });
 
+        modelBuilder.Entity("DrDoctorApi.Models.Operator", b =>
+            {
+                b.Property<string>("Id")
+                    .HasMaxLength(100)
+                    .HasColumnType("character varying(100)");
+
+                b.Property<string>("Appellation")
+                    .IsRequired()
+                    .HasMaxLength(150)
+                    .HasColumnType("character varying(150)");
+
+                b.Property<string>("AvatarUrl")
+                    .HasColumnType("text");
+
+                b.Property<string>("ContentHash")
+                    .IsRequired()
+                    .HasMaxLength(64)
+                    .HasColumnType("character varying(64)");
+
+                b.Property<JsonElement>("Data")
+                    .HasColumnType("jsonb");
+
+                b.Property<string>("Name")
+                    .IsRequired()
+                    .HasMaxLength(150)
+                    .HasColumnType("character varying(150)");
+
+                b.Property<string>("Position")
+                    .IsRequired()
+                    .HasMaxLength(30)
+                    .HasColumnType("character varying(30)");
+
+                b.Property<string>("Profession")
+                    .IsRequired()
+                    .HasMaxLength(50)
+                    .HasColumnType("character varying(50)");
+
+                b.Property<short>("Rarity")
+                    .HasColumnType("smallint");
+
+                b.Property<int>("SchemaVersion")
+                    .HasColumnType("integer");
+
+                b.Property<string>("SourceRevision")
+                    .HasMaxLength(40)
+                    .HasColumnType("character varying(40)");
+
+                b.Property<string>("Status")
+                    .IsRequired()
+                    .HasMaxLength(20)
+                    .HasColumnType("character varying(20)");
+
+                b.Property<string>("SubProfessionId")
+                    .IsRequired()
+                    .HasMaxLength(100)
+                    .HasColumnType("character varying(100)");
+
+                b.PrimitiveCollection<string[]>("Tags")
+                    .IsRequired()
+                    .HasColumnType("text[]");
+
+                b.Property<DateTimeOffset>("UpdatedAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.HasKey("Id");
+
+                b.HasIndex("ContentHash");
+
+                b.HasIndex("Position");
+
+                b.HasIndex("Profession");
+
+                b.HasIndex("Rarity");
+
+                b.ToTable("Operators", t =>
+                    {
+                        t.HasCheckConstraint("CK_Operators_Status", "\"Status\" IN ('complete', 'partial')");
+                    });
+            });
+
         modelBuilder.Entity("DrDoctorApi.Models.Plan", b =>
             {
                 b.Property<Guid>("Id")
@@ -120,6 +200,17 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
                     .IsRequired()
                     .HasMaxLength(100)
                     .HasColumnType("character varying(100)");
+
+                b.Property<string>("ThumbnailContentType")
+                    .HasMaxLength(50)
+                    .HasColumnType("character varying(50)");
+
+                b.Property<string>("ThumbnailKey")
+                    .HasMaxLength(500)
+                    .HasColumnType("character varying(500)");
+
+                b.Property<DateTimeOffset?>("ThumbnailUpdatedAt")
+                    .HasColumnType("timestamp with time zone");
 
                 b.Property<string>("Title")
                     .IsRequired()
@@ -155,6 +246,94 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
 
                         t.HasCheckConstraint("CK_Plans_Visibility", "\"Visibility\" IN ('Private', 'Public')");
                     });
+            });
+
+        modelBuilder.Entity("DrDoctorApi.Models.PlanComment", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid");
+
+                b.Property<string>("Content")
+                    .IsRequired()
+                    .HasMaxLength(2000)
+                    .HasColumnType("character varying(2000)");
+
+                b.Property<DateTimeOffset>("CreatedAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<DateTimeOffset?>("DeletedAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<Guid>("PlanId")
+                    .HasColumnType("uuid");
+
+                b.Property<DateTimeOffset?>("UpdatedAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<Guid>("UserId")
+                    .HasColumnType("uuid");
+
+                b.HasKey("Id");
+
+                b.HasIndex("UserId");
+
+                b.HasIndex("PlanId", "CreatedAt")
+                    .IsDescending(false, true)
+                    .HasFilter("\"DeletedAt\" IS NULL");
+
+                b.ToTable("PlanComments");
+            });
+
+        modelBuilder.Entity("DrDoctorApi.Models.PlanOperator", b =>
+            {
+                b.Property<Guid>("PlanId")
+                    .HasColumnType("uuid");
+
+                b.Property<string>("OperatorId")
+                    .HasMaxLength(100)
+                    .HasColumnType("character varying(100)");
+
+                b.Property<int>("FirstDeploymentOrder")
+                    .HasColumnType("integer");
+
+                b.HasKey("PlanId", "OperatorId");
+
+                b.HasIndex("OperatorId");
+
+                b.ToTable("PlanOperators");
+            });
+
+        modelBuilder.Entity("DrDoctorApi.Models.PlanStar", b =>
+            {
+                b.Property<Guid>("PlanId")
+                    .HasColumnType("uuid");
+
+                b.Property<Guid>("UserId")
+                    .HasColumnType("uuid");
+
+                b.Property<DateTimeOffset>("CreatedAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.HasKey("PlanId", "UserId");
+
+                b.HasIndex("UserId");
+
+                b.ToTable("PlanStars");
+            });
+
+        modelBuilder.Entity("DrDoctorApi.Models.PlanTag", b =>
+            {
+                b.Property<Guid>("PlanId")
+                    .HasColumnType("uuid");
+
+                b.Property<Guid>("TagId")
+                    .HasColumnType("uuid");
+
+                b.HasKey("PlanId", "TagId");
+
+                b.HasIndex("TagId");
+
+                b.ToTable("PlanTags");
             });
 
         modelBuilder.Entity("DrDoctorApi.Models.Stage", b =>
@@ -204,6 +383,133 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("ContentHash");
 
                 b.ToTable("Stages");
+            });
+
+        modelBuilder.Entity("DrDoctorApi.Models.Tag", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid");
+
+                b.Property<string>("Description")
+                    .HasMaxLength(250)
+                    .HasColumnType("character varying(250)");
+
+                b.Property<int>("DisplayOrder")
+                    .HasColumnType("integer");
+
+                b.Property<bool>("IsActive")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("boolean")
+                    .HasDefaultValue(true);
+
+                b.Property<string>("Name")
+                    .IsRequired()
+                    .HasMaxLength(50)
+                    .HasColumnType("character varying(50)");
+
+                b.Property<string>("Slug")
+                    .IsRequired()
+                    .HasMaxLength(60)
+                    .HasColumnType("character varying(60)");
+
+                b.HasKey("Id");
+
+                b.HasIndex("Slug")
+                    .IsUnique();
+
+                b.ToTable("Tags");
+
+                b.HasData(
+                    new
+                    {
+                        Id = new Guid("a1000000-0000-0000-0000-000000000001"),
+                        Description = "Single-operator or solo-relay deployment strategies.",
+                        DisplayOrder = 1,
+                        IsActive = true,
+                        Name = "1P Relay",
+                        Slug = "1p-relay"
+                    },
+                    new
+                    {
+                        Id = new Guid("a1000000-0000-0000-0000-000000000002"),
+                        Description = "Strategies built primarily around lower-rarity operators.",
+                        DisplayOrder = 2,
+                        IsActive = true,
+                        Name = "Low Rarity",
+                        Slug = "low-rarity"
+                    },
+                    new
+                    {
+                        Id = new Guid("a1000000-0000-0000-0000-000000000003"),
+                        Description = "Hands-free deployment layouts requiring minimal manual skill timing.",
+                        DisplayOrder = 3,
+                        IsActive = true,
+                        Name = "AFK",
+                        Slug = "afk"
+                    },
+                    new
+                    {
+                        Id = new Guid("a1000000-0000-0000-0000-000000000004"),
+                        Description = "Strategies focused on defeating the stage boss.",
+                        DisplayOrder = 4,
+                        IsActive = true,
+                        Name = "Boss Kill",
+                        Slug = "boss-kill"
+                    },
+                    new
+                    {
+                        Id = new Guid("a1000000-0000-0000-0000-000000000005"),
+                        Description = "Minimal-squad setups leaving slots open for trust farming.",
+                        DisplayOrder = 5,
+                        IsActive = true,
+                        Name = "Trust Farming",
+                        Slug = "trust-farming"
+                    },
+                    new
+                    {
+                        Id = new Guid("a1000000-0000-0000-0000-000000000006"),
+                        Description = "Plans tailored for Challenge Mode restrictions.",
+                        DisplayOrder = 6,
+                        IsActive = true,
+                        Name = "Challenge Mode",
+                        Slug = "challenge-mode"
+                    },
+                    new
+                    {
+                        Id = new Guid("a1000000-0000-0000-0000-000000000007"),
+                        Description = "Strategies for limited-time or side-story event stages.",
+                        DisplayOrder = 7,
+                        IsActive = true,
+                        Name = "Event Stage",
+                        Slug = "event-stage"
+                    },
+                    new
+                    {
+                        Id = new Guid("a1000000-0000-0000-0000-000000000008"),
+                        Description = "High-risk Contingency Contract strategies (Risk 18 or higher).",
+                        DisplayOrder = 8,
+                        IsActive = true,
+                        Name = "Risk 18+",
+                        Slug = "risk-18-plus"
+                    },
+                    new
+                    {
+                        Id = new Guid("a1000000-0000-0000-0000-000000000009"),
+                        Description = "Spawn-camp or burst setups optimized for fast clear times.",
+                        DisplayOrder = 9,
+                        IsActive = true,
+                        Name = "Fast Clear",
+                        Slug = "fast-clear"
+                    },
+                    new
+                    {
+                        Id = new Guid("a1000000-0000-0000-0000-000000000010"),
+                        Description = "Strategies that exclude 6-star operators.",
+                        DisplayOrder = 10,
+                        IsActive = true,
+                        Name = "No 6-Star",
+                        Slug = "no-6-star"
+                    });
             });
 
         modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRole<System.Guid>", b =>
@@ -362,6 +668,82 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
                 b.Navigation("User");
             });
 
+        modelBuilder.Entity("DrDoctorApi.Models.PlanComment", b =>
+            {
+                b.HasOne("DrDoctorApi.Models.Plan", "Plan")
+                    .WithMany("PlanComments")
+                    .HasForeignKey("PlanId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.HasOne("DrDoctorApi.Models.ApplicationUser", "User")
+                    .WithMany()
+                    .HasForeignKey("UserId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.Navigation("Plan");
+
+                b.Navigation("User");
+            });
+
+        modelBuilder.Entity("DrDoctorApi.Models.PlanOperator", b =>
+            {
+                b.HasOne("DrDoctorApi.Models.Operator", "Operator")
+                    .WithMany("PlanOperators")
+                    .HasForeignKey("OperatorId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.HasOne("DrDoctorApi.Models.Plan", "Plan")
+                    .WithMany("PlanOperators")
+                    .HasForeignKey("PlanId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.Navigation("Operator");
+
+                b.Navigation("Plan");
+            });
+
+        modelBuilder.Entity("DrDoctorApi.Models.PlanStar", b =>
+            {
+                b.HasOne("DrDoctorApi.Models.Plan", "Plan")
+                    .WithMany("PlanStars")
+                    .HasForeignKey("PlanId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.HasOne("DrDoctorApi.Models.ApplicationUser", "User")
+                    .WithMany()
+                    .HasForeignKey("UserId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.Navigation("Plan");
+
+                b.Navigation("User");
+            });
+
+        modelBuilder.Entity("DrDoctorApi.Models.PlanTag", b =>
+            {
+                b.HasOne("DrDoctorApi.Models.Plan", "Plan")
+                    .WithMany("PlanTags")
+                    .HasForeignKey("PlanId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.HasOne("DrDoctorApi.Models.Tag", "Tag")
+                    .WithMany("PlanTags")
+                    .HasForeignKey("TagId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.Navigation("Plan");
+
+                b.Navigation("Tag");
+            });
+
         modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRoleClaim<System.Guid>", b =>
             {
                 b.HasOne("Microsoft.AspNetCore.Identity.IdentityRole<System.Guid>", null)
@@ -413,14 +795,32 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
                     .IsRequired();
             });
 
+        modelBuilder.Entity("DrDoctorApi.Models.Operator", b =>
+            {
+                b.Navigation("PlanOperators");
+            });
+
         modelBuilder.Entity("DrDoctorApi.Models.Plan", b =>
             {
                 b.Navigation("Forks");
+
+                b.Navigation("PlanComments");
+
+                b.Navigation("PlanOperators");
+
+                b.Navigation("PlanStars");
+
+                b.Navigation("PlanTags");
             });
 
         modelBuilder.Entity("DrDoctorApi.Models.Stage", b =>
             {
                 b.Navigation("Plans");
+            });
+
+        modelBuilder.Entity("DrDoctorApi.Models.Tag", b =>
+            {
+                b.Navigation("PlanTags");
             });
 #pragma warning restore 612, 618
     }

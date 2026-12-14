@@ -1,0 +1,8 @@
+namespace DrDoctorApi.Contracts.Tags;
+
+public sealed record TagDto(
+    Guid Id,
+    string Name,
+    string Slug,
+    string? Description,
+    int DisplayOrder);

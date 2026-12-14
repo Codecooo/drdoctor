@@ -13,6 +13,18 @@ public sealed class ApplicationDbContext(
 
     public DbSet<Plan> Plans => Set<Plan>();
 
+    public DbSet<Operator> Operators => Set<Operator>();
+
+    public DbSet<PlanOperator> PlanOperators => Set<PlanOperator>();
+
+    public DbSet<PlanStar> PlanStars => Set<PlanStar>();
+
+    public DbSet<PlanComment> PlanComments => Set<PlanComment>();
+
+    public DbSet<Tag> Tags => Set<Tag>();
+
+    public DbSet<PlanTag> PlanTags => Set<PlanTag>();
+
     protected override void OnModelCreating(ModelBuilder builder)
     {
         base.OnModelCreating(builder);

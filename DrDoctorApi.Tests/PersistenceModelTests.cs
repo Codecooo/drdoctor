@@ -9,7 +9,7 @@ namespace DrDoctorApi.Tests;
 public sealed class PersistenceModelTests
 {
     [Fact]
-    public void Stage_and_plan_documents_are_mapped_to_jsonb()
+    public void Stage_plan_and_operator_documents_are_mapped_to_jsonb()
     {
         using var context = CreateContext();
 
@@ -19,9 +19,13 @@ public sealed class PersistenceModelTests
         var planContent = context.Model
             .FindEntityType(typeof(Plan))!
             .FindProperty(nameof(Plan.Content))!;
+        var operatorData = context.Model
+            .FindEntityType(typeof(Operator))!
+            .FindProperty(nameof(Operator.Data))!;
 
         Assert.Equal("jsonb", stageData.GetColumnType());
         Assert.Equal("jsonb", planContent.GetColumnType());
+        Assert.Equal("jsonb", operatorData.GetColumnType());
     }
 
     [Fact]
@@ -41,6 +45,68 @@ public sealed class PersistenceModelTests
         Assert.Equal(DeleteBehavior.Restrict, stageForeignKey.DeleteBehavior);
         Assert.Equal(DeleteBehavior.SetNull, parentForeignKey.DeleteBehavior);
         Assert.Equal(DeleteBehavior.Cascade, userForeignKey.DeleteBehavior);
+    }
+
+    [Fact]
+    public void Community_and_catalog_relationships_have_explicit_keys_indexes_and_delete_behaviors()
+    {
+        using var context = CreateContext();
+        var designModel = context.GetService<IDesignTimeModel>().Model;
+
+        var operatorType = designModel.FindEntityType(typeof(Operator))!;
+        Assert.Equal("smallint", operatorType.FindProperty(nameof(Operator.Rarity))!.GetColumnType());
+        Assert.Equal("text[]", operatorType.FindProperty(nameof(Operator.Tags))!.GetColumnType());
+        Assert.True(operatorType.FindProperty(nameof(Operator.AvatarUrl))!.IsNullable);
+        Assert.True(operatorType.FindProperty(nameof(Operator.SourceRevision))!.IsNullable);
+
+        var planOperatorType = designModel.FindEntityType(typeof(PlanOperator))!;
+        Assert.Equal(
+            [nameof(PlanOperator.PlanId), nameof(PlanOperator.OperatorId)],
+            planOperatorType.FindPrimaryKey()!.Properties.Select(p => p.Name));
+        Assert.Equal(
+            DeleteBehavior.Cascade,
+            planOperatorType.GetForeignKeys().Single(fk => fk.PrincipalEntityType.ClrType == typeof(Plan)).DeleteBehavior);
+        Assert.Equal(
+            DeleteBehavior.Restrict,
+            planOperatorType.GetForeignKeys().Single(fk => fk.PrincipalEntityType.ClrType == typeof(Operator)).DeleteBehavior);
+        Assert.Contains(planOperatorType.GetIndexes(), index =>
+            index.Properties.Select(p => p.Name).SequenceEqual([nameof(PlanOperator.OperatorId)]));
+
+        var planStarType = designModel.FindEntityType(typeof(PlanStar))!;
+        Assert.Equal(
+            [nameof(PlanStar.PlanId), nameof(PlanStar.UserId)],
+            planStarType.FindPrimaryKey()!.Properties.Select(p => p.Name));
+        Assert.Equal(
+            DeleteBehavior.Cascade,
+            planStarType.GetForeignKeys().Single(fk => fk.PrincipalEntityType.ClrType == typeof(Plan)).DeleteBehavior);
+        Assert.Equal(
+            DeleteBehavior.Cascade,
+            planStarType.GetForeignKeys().Single(fk => fk.PrincipalEntityType.ClrType == typeof(ApplicationUser)).DeleteBehavior);
+        Assert.Contains(planStarType.GetIndexes(), index =>
+            index.Properties.Select(p => p.Name).SequenceEqual([nameof(PlanStar.UserId)]));
+
+        var planCommentType = designModel.FindEntityType(typeof(PlanComment))!;
+        Assert.Equal(2000, planCommentType.FindProperty(nameof(PlanComment.Content))!.GetMaxLength());
+        Assert.Contains(planCommentType.GetIndexes(), index =>
+            index.Properties.Select(p => p.Name).SequenceEqual([nameof(PlanComment.PlanId), nameof(PlanComment.CreatedAt)]) &&
+            index.IsDescending is { } desc && desc.SequenceEqual([false, true]) &&
+            index.GetFilter() == "\"DeletedAt\" IS NULL");
+
+        var tagType = designModel.FindEntityType(typeof(Tag))!;
+        Assert.Contains(tagType.GetIndexes(), index =>
+            index.IsUnique && index.Properties.Select(p => p.Name).SequenceEqual([nameof(Tag.Slug)]));
+        Assert.Equal(10, CuratedTagSeed.InitialTags.Count);
+
+        var planTagType = designModel.FindEntityType(typeof(PlanTag))!;
+        Assert.Equal(
+            [nameof(PlanTag.PlanId), nameof(PlanTag.TagId)],
+            planTagType.FindPrimaryKey()!.Properties.Select(p => p.Name));
+        Assert.Equal(
+            DeleteBehavior.Cascade,
+            planTagType.GetForeignKeys().Single(fk => fk.PrincipalEntityType.ClrType == typeof(Plan)).DeleteBehavior);
+        Assert.Equal(
+            DeleteBehavior.Restrict,
+            planTagType.GetForeignKeys().Single(fk => fk.PrincipalEntityType.ClrType == typeof(Tag)).DeleteBehavior);
     }
 
     [Fact]
@@ -66,13 +132,17 @@ public sealed class PersistenceModelTests
     }
 
     [Fact]
-    public void Plan_video_url_is_nullable()
+    public void Plan_video_url_and_thumbnail_columns_are_nullable()
     {
         using var context = CreateContext();
         var planType = context.Model.FindEntityType(typeof(Plan))!;
-        var videoUrl = planType.FindProperty(nameof(Plan.VideoUrl))!;
 
-        Assert.True(videoUrl.IsNullable);
+        Assert.True(planType.FindProperty(nameof(Plan.VideoUrl))!.IsNullable);
+        Assert.True(planType.FindProperty(nameof(Plan.ThumbnailKey))!.IsNullable);
+        Assert.True(planType.FindProperty(nameof(Plan.ThumbnailContentType))!.IsNullable);
+        Assert.True(planType.FindProperty(nameof(Plan.ThumbnailUpdatedAt))!.IsNullable);
+        Assert.Equal(500, planType.FindProperty(nameof(Plan.ThumbnailKey))!.GetMaxLength());
+        Assert.Equal(50, planType.FindProperty(nameof(Plan.ThumbnailContentType))!.GetMaxLength());
     }
 
     private static ApplicationDbContext CreateContext()

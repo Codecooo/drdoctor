@@ -12,4 +12,11 @@ public sealed record PlanListItemDto(
     int ContentVersion,
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt,
-    DateTimeOffset? PublishedAt);
+    DateTimeOffset? PublishedAt,
+    string? ThumbnailUrl,
+    PlanAuthorDto Author,
+    IReadOnlyList<PlanOperatorSummaryDto> Operators,
+    IReadOnlyList<PlanTagSummaryDto> Tags,
+    int StarCount,
+    int CommentCount,
+    bool IsStarred);

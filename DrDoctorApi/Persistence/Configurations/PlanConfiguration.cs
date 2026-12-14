@@ -47,6 +47,15 @@ public sealed class PlanConfiguration : IEntityTypeConfiguration<Plan>
             .IsRequired();
         builder.Property(plan => plan.PublishedAt)
             .HasColumnType("timestamp with time zone");
+        builder.Property(plan => plan.ThumbnailKey)
+            .HasMaxLength(500)
+            .IsRequired(false);
+        builder.Property(plan => plan.ThumbnailContentType)
+            .HasMaxLength(50)
+            .IsRequired(false);
+        builder.Property(plan => plan.ThumbnailUpdatedAt)
+            .HasColumnType("timestamp with time zone")
+            .IsRequired(false);
 
         builder.HasOne(plan => plan.User)
             .WithMany()
