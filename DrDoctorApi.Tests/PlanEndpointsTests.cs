@@ -282,6 +282,112 @@ public sealed class PlanEndpointsTests
         Assert.True(errors.TryGetProperty("videoUrl", out _));
     }
 
+    [Fact]
+    public async Task Publish_is_idempotent_and_preserves_the_first_publication_timestamp()
+    {
+        await using var app = await CreateAppAsync();
+        using var owner = app.GetTestClient();
+        using var anonymous = app.GetTestClient();
+        AuthenticateAs(owner, OwnerId);
+
+        using var createResponse = await CreatePlanAsync(owner);
+        var created = await ReadPlanAsync(createResponse);
+
+        using var firstPublishResponse = await owner.PutAsync(
+            $"/api/plans/{created.Id}/publish",
+            content: null);
+        Assert.Equal(HttpStatusCode.OK, firstPublishResponse.StatusCode);
+        var firstPublished = await ReadPlanAsync(firstPublishResponse);
+        Assert.Equal(PlanVisibility.Public, firstPublished.Visibility);
+        Assert.NotNull(firstPublished.PublishedAt);
+
+        using var repeatedPublishResponse = await owner.PutAsync(
+            $"/api/plans/{created.Id}/publish",
+            content: null);
+        var repeatedPublished = await ReadPlanAsync(repeatedPublishResponse);
+        Assert.Equal(firstPublished.PublishedAt, repeatedPublished.PublishedAt);
+        Assert.Equal(firstPublished.UpdatedAt, repeatedPublished.UpdatedAt);
+
+        using var unpublishResponse = await owner.PutAsync(
+            $"/api/plans/{created.Id}/unpublish",
+            content: null);
+        var unpublished = await ReadPlanAsync(unpublishResponse);
+        Assert.Equal(PlanVisibility.Private, unpublished.Visibility);
+        Assert.Equal(firstPublished.PublishedAt, unpublished.PublishedAt);
+        Assert.Equal(
+            HttpStatusCode.NotFound,
+            (await anonymous.GetAsync($"/api/plans/{created.Id}")).StatusCode);
+
+        using var republishResponse = await owner.PutAsync(
+            $"/api/plans/{created.Id}/publish",
+            content: null);
+        var republished = await ReadPlanAsync(republishResponse);
+        Assert.Equal(PlanVisibility.Public, republished.Visibility);
+        Assert.Equal(firstPublished.PublishedAt, republished.PublishedAt);
+    }
+
+    [Fact]
+    public async Task Public_listing_is_anonymous_stage_filtered_and_excludes_private_plans()
+    {
+        await using var app = await CreateAppAsync();
+        using var owner = app.GetTestClient();
+        using var otherUser = app.GetTestClient();
+        using var anonymous = app.GetTestClient();
+        AuthenticateAs(owner, OwnerId);
+        AuthenticateAs(otherUser, OtherUserId);
+
+        using var publicStageAResponse = await CreatePlanAsync(owner, title: "Public A");
+        using var privateStageAResponse = await CreatePlanAsync(owner, title: "Private A");
+        using var publicStageBResponse = await CreatePlanAsync(
+            otherUser,
+            stageId: "stage-b",
+            title: "Public B");
+        var publicStageA = await ReadPlanAsync(publicStageAResponse);
+        var publicStageB = await ReadPlanAsync(publicStageBResponse);
+        using var publishA = await owner.PutAsync(
+            $"/api/plans/{publicStageA.Id}/publish",
+            content: null);
+        using var publishB = await otherUser.PutAsync(
+            $"/api/plans/{publicStageB.Id}/publish",
+            content: null);
+
+        using var response = await anonymous.GetAsync(
+            "/api/plans/public?page=1&pageSize=10&stageId=stage-a");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var result = await response.Content.ReadFromJsonAsync<PlanListResponseDto>(
+            PlanDocumentJson.CreateOptions());
+        Assert.NotNull(result);
+        var item = Assert.Single(result.Items);
+        Assert.Equal("Public A", item.Title);
+        Assert.Equal(1, result.TotalCount);
+        Assert.Equal(PlanVisibility.Public, item.Visibility);
+    }
+
+    [Fact]
+    public async Task Only_the_owner_can_publish_or_unpublish()
+    {
+        await using var app = await CreateAppAsync();
+        using var owner = app.GetTestClient();
+        using var otherUser = app.GetTestClient();
+        using var anonymous = app.GetTestClient();
+        AuthenticateAs(owner, OwnerId);
+        AuthenticateAs(otherUser, OtherUserId);
+
+        using var createResponse = await CreatePlanAsync(owner);
+        var created = await ReadPlanAsync(createResponse);
+
+        using var otherUserPublish = await otherUser.PutAsync(
+            $"/api/plans/{created.Id}/publish",
+            content: null);
+        using var anonymousUnpublish = await anonymous.PutAsync(
+            $"/api/plans/{created.Id}/unpublish",
+            content: null);
+
+        Assert.Equal(HttpStatusCode.NotFound, otherUserPublish.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, anonymousUnpublish.StatusCode);
+    }
+
     private static async Task<HttpResponseMessage> CreatePlanAsync(
         HttpClient client,
         string stageId = "stage-a",
@@ -351,7 +457,7 @@ public sealed class PlanEndpointsTests
         app.MapPlanEndpoints();
 
         await using var context = await CreateContextAsync(app);
-        context.Stages.Add(new Stage
+        context.Stages.AddRange(new Stage
         {
             StageId = "stage-a",
             Code = "1-1",
@@ -370,6 +476,28 @@ public sealed class PlanEndpointsTests
                 }
             }),
             ContentHash = "stage-hash",
+            SchemaVersion = 3,
+            SourceRevision = "source-revision",
+            UpdatedAt = DateTimeOffset.UtcNow
+        }, new Stage
+        {
+            StageId = "stage-b",
+            Code = "1-2",
+            Name = "Second test stage",
+            Category = "MAIN",
+            Status = "complete",
+            Data = JsonSerializer.SerializeToElement(new
+            {
+                map = new
+                {
+                    grid = new[]
+                    {
+                        new[] { 0, 1 },
+                        new[] { 2, 3 }
+                    }
+                }
+            }),
+            ContentHash = "stage-hash-b",
             SchemaVersion = 3,
             SourceRevision = "source-revision",
             UpdatedAt = DateTimeOffset.UtcNow

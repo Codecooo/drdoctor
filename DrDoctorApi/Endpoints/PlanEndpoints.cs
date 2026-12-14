@@ -25,6 +25,11 @@ public static class PlanEndpoints
             .RequireAuthorization()
             .Produces<PlanListResponseDto>(StatusCodes.Status200OK)
             .ProducesValidationProblem();
+        plans.MapGet("/public", ListPublicAsync)
+            .WithName("ListPublicPlans")
+            .AllowAnonymous()
+            .Produces<PlanListResponseDto>(StatusCodes.Status200OK)
+            .ProducesValidationProblem();
         plans.MapGet("/{planId:guid}", GetAsync)
             .WithName(GetPlanRouteName)
             .AllowAnonymous()
@@ -40,6 +45,16 @@ public static class PlanEndpoints
             .RequireAuthorization()
             .Produces<PlanDetailDto>(StatusCodes.Status200OK)
             .ProducesValidationProblem()
+            .Produces(StatusCodes.Status404NotFound);
+        plans.MapPut("/{planId:guid}/publish", PublishAsync)
+            .WithName("PublishPlan")
+            .RequireAuthorization()
+            .Produces<PlanDetailDto>(StatusCodes.Status200OK)
+            .Produces(StatusCodes.Status404NotFound);
+        plans.MapPut("/{planId:guid}/unpublish", UnpublishAsync)
+            .WithName("UnpublishPlan")
+            .RequireAuthorization()
+            .Produces<PlanDetailDto>(StatusCodes.Status200OK)
             .Produces(StatusCodes.Status404NotFound);
         plans.MapDelete("/{planId:guid}", DeleteAsync)
             .WithName("DeletePlan")
@@ -62,27 +77,13 @@ public static class PlanEndpoints
             return Results.Unauthorized();
         }
 
-        var selectedPage = page ?? 1;
-        var selectedPageSize = pageSize ?? DefaultPageSize;
-        var errors = new Dictionary<string, string[]>();
-
-        if (selectedPage < 1)
-        {
-            errors["page"] = ["Page must be greater than or equal to 1."];
-        }
-
-        if (selectedPageSize < 1 || selectedPageSize > MaximumPageSize)
-        {
-            errors["pageSize"] = [$"Page size must be between 1 and {MaximumPageSize}."];
-        }
-
-        var offset = (long)(selectedPage - 1) * selectedPageSize;
-        if (offset > int.MaxValue)
-        {
-            errors["page"] = ["Requested page is outside the supported range."];
-        }
-
-        if (errors.Count > 0)
+        if (!TryGetPagination(
+                page,
+                pageSize,
+                out var selectedPage,
+                out var selectedPageSize,
+                out var offset,
+                out var errors))
         {
             return Results.ValidationProblem(errors);
         }
@@ -95,6 +96,69 @@ public static class PlanEndpoints
             .OrderByDescending(plan => plan.UpdatedAt)
             .ThenByDescending(plan => plan.Id)
             .Skip((int)offset)
+            .Take(selectedPageSize)
+            .Select(plan => new PlanListItemDto(
+                plan.Id,
+                plan.StageId,
+                plan.Title,
+                plan.Description,
+                plan.VideoUrl,
+                plan.Visibility,
+                plan.ContentVersion,
+                plan.CreatedAt,
+                plan.UpdatedAt,
+                plan.PublishedAt))
+            .ToListAsync(cancellationToken);
+
+        var totalPages = (int)Math.Ceiling(totalCount / (double)selectedPageSize);
+        return Results.Ok(new PlanListResponseDto(
+            items,
+            selectedPage,
+            selectedPageSize,
+            totalCount,
+            totalPages));
+    }
+
+    private static async Task<IResult> ListPublicAsync(
+        ApplicationDbContext dbContext,
+        int? page,
+        int? pageSize,
+        string? stageId,
+        CancellationToken cancellationToken)
+    {
+        if (!TryGetPagination(
+                page,
+                pageSize,
+                out var selectedPage,
+                out var selectedPageSize,
+                out var offset,
+                out var errors))
+        {
+            return Results.ValidationProblem(errors);
+        }
+
+        var selectedStageId = stageId?.Trim();
+        if (selectedStageId?.Length > 100)
+        {
+            return Results.ValidationProblem(new Dictionary<string, string[]>
+            {
+                ["stageId"] = ["Stage ID must not exceed 100 characters."]
+            });
+        }
+
+        var query = dbContext.Plans
+            .AsNoTracking()
+            .Where(plan => plan.Visibility == PlanVisibility.Public);
+        if (!string.IsNullOrWhiteSpace(selectedStageId))
+        {
+            query = query.Where(plan => plan.StageId == selectedStageId);
+        }
+
+        var totalCount = await query.CountAsync(cancellationToken);
+        var items = await query
+            .OrderByDescending(plan => plan.PublishedAt)
+            .ThenByDescending(plan => plan.Id)
+            .Skip(offset)
             .Take(selectedPageSize)
             .Select(plan => new PlanListItemDto(
                 plan.Id,
@@ -285,6 +349,107 @@ public static class PlanEndpoints
         dbContext.Plans.Remove(plan);
         await dbContext.SaveChangesAsync(cancellationToken);
         return Results.NoContent();
+    }
+
+    private static Task<IResult> PublishAsync(
+        Guid planId,
+        HttpContext httpContext,
+        ApplicationDbContext dbContext,
+        CancellationToken cancellationToken) =>
+        SetVisibilityAsync(
+            planId,
+            PlanVisibility.Public,
+            httpContext,
+            dbContext,
+            cancellationToken);
+
+    private static Task<IResult> UnpublishAsync(
+        Guid planId,
+        HttpContext httpContext,
+        ApplicationDbContext dbContext,
+        CancellationToken cancellationToken) =>
+        SetVisibilityAsync(
+            planId,
+            PlanVisibility.Private,
+            httpContext,
+            dbContext,
+            cancellationToken);
+
+    private static async Task<IResult> SetVisibilityAsync(
+        Guid planId,
+        PlanVisibility visibility,
+        HttpContext httpContext,
+        ApplicationDbContext dbContext,
+        CancellationToken cancellationToken)
+    {
+        if (!TryGetUserId(httpContext.User, out var userId))
+        {
+            return Results.Unauthorized();
+        }
+
+        var plan = await dbContext.Plans
+            .AsTracking()
+            .SingleOrDefaultAsync(
+                item => item.Id == planId && item.UserId == userId,
+                cancellationToken);
+        if (plan is null)
+        {
+            return Results.NotFound();
+        }
+
+        if (plan.Visibility != visibility)
+        {
+            var now = DateTimeOffset.UtcNow;
+            plan.Visibility = visibility;
+            if (visibility == PlanVisibility.Public)
+            {
+                plan.PublishedAt ??= now;
+            }
+
+            plan.UpdatedAt = now;
+            await dbContext.SaveChangesAsync(cancellationToken);
+        }
+        else if (visibility == PlanVisibility.Public && plan.PublishedAt is null)
+        {
+            var now = DateTimeOffset.UtcNow;
+            plan.PublishedAt = now;
+            plan.UpdatedAt = now;
+            await dbContext.SaveChangesAsync(cancellationToken);
+        }
+
+        return Results.Ok(ToDetailDto(plan));
+    }
+
+    private static bool TryGetPagination(
+        int? page,
+        int? pageSize,
+        out int selectedPage,
+        out int selectedPageSize,
+        out int offset,
+        out Dictionary<string, string[]> errors)
+    {
+        selectedPage = page ?? 1;
+        selectedPageSize = pageSize ?? DefaultPageSize;
+        errors = new Dictionary<string, string[]>();
+
+        if (selectedPage < 1)
+        {
+            errors["page"] = ["Page must be greater than or equal to 1."];
+        }
+
+        if (selectedPageSize < 1 || selectedPageSize > MaximumPageSize)
+        {
+            errors["pageSize"] = [$"Page size must be between 1 and {MaximumPageSize}."];
+        }
+
+        var offsetValue = (long)(selectedPage - 1) * selectedPageSize;
+        if (offsetValue > int.MaxValue)
+        {
+            errors["page"] = ["Requested page is outside the supported range."];
+        }
+
+        offset = errors.Count == 0 ? (int)offsetValue : 0;
+        return errors.Count == 0;
     }
 
     private static void ValidatePlanFields(

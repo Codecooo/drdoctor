@@ -74,9 +74,11 @@ The structural validator rejects unsupported document versions, limits a plan to
 - `GET /api/plans/mine?page=1&pageSize=20` returns a paginated list of the authenticated user's plans.
 - `GET /api/plans/{planId}` returns a public plan or a private plan owned by the caller. Missing and unauthorized private plans both return `404`.
 - `PUT /api/plans/{planId}` updates title, description, video URL, and document for the owner without changing stage, owner, creation time, or fork lineage.
+- `PUT /api/plans/{planId}/publish` and `PUT /api/plans/{planId}/unpublish` change visibility for the owner. Repeating either operation is idempotent. `PublishedAt` records the first publication time and is preserved after unpublishing and republishing.
+- `GET /api/plans/public?page=1&pageSize=20&stageId=...` anonymously returns paginated public plan summaries, optionally filtered by stage; private plans are never included.
 - `DELETE /api/plans/{planId}` deletes an owned plan and returns `204`.
 
-All plan request and response bodies use DTOs; EF entities are not exposed. Plan publishing, public listing, and forking are not included in this CRUD step.
+All plan request and response bodies use DTOs; EF entities are not exposed. Forking is not included in this step.
 
 ## Tests
 
