@@ -66,7 +66,17 @@ Plan content uses version `1` with a required `placements` array (which may be e
 
 Recommendations are optional. Promotion is `E0`, `E1`, or `E2`; skill index and skill level must be supplied together, skill level is 1-7, and mastery is 0-3 and requires a selected skill. Operator level must be positive; promotion-specific caps and operator skill availability are not checked without an authoritative operator catalog. Enum values are serialized as strings, not numeric ordinals.
 
-The structural validator rejects unsupported document versions, limits a plan to 100 placements and 256 KiB of serialized JSON, and checks map bounds when dimensions are supplied. The HTTP server also limits request bodies to 1 MiB. This is structural validation only; it does not simulate combat or enforce terrain-specific deployment rules. Plan CRUD endpoints are not part of this checkpoint.
+The structural validator rejects unsupported document versions, limits a plan to 100 placements and 256 KiB of serialized JSON, and checks map bounds when dimensions are supplied. The HTTP server also limits request bodies to 1 MiB. This is structural validation only; it does not simulate combat or enforce terrain-specific deployment rules.
+
+## Plan endpoints
+
+- `POST /api/plans` creates a private plan for the authenticated user. The stage must already be imported; the owner, ID, timestamps, visibility, and content version are assigned by the server.
+- `GET /api/plans/mine?page=1&pageSize=20` returns a paginated list of the authenticated user's plans.
+- `GET /api/plans/{planId}` returns a public plan or a private plan owned by the caller. Missing and unauthorized private plans both return `404`.
+- `PUT /api/plans/{planId}` updates title, description, video URL, and document for the owner without changing stage, owner, creation time, or fork lineage.
+- `DELETE /api/plans/{planId}` deletes an owned plan and returns `204`.
+
+All plan request and response bodies use DTOs; EF entities are not exposed. Plan publishing, public listing, and forking are not included in this CRUD step.
 
 ## Tests
 

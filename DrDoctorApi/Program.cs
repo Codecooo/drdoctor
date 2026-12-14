@@ -99,6 +99,7 @@ app.UseAuthorization();
 
 app.MapGroup("/api/auth").MapIdentityApi<ApplicationUser>();
 app.MapStageEndpoints();
+app.MapPlanEndpoints();
 
 await app.RunAsync();
 return 0;
