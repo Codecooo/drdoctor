@@ -60,6 +60,14 @@ The input directory must contain `manifest.json` and its referenced stage files.
 - `GET /api/stages?page=1&pageSize=20&category=MAIN` returns a paginated, lightweight stage listing. `page` starts at 1; `pageSize` defaults to 20 and is capped at 100. The optional `category` filter matches imported stage metadata.
 - `GET /api/stages/{stageId}` returns the complete normalized stage document plus its schema version, source revision, compiler status, content hash, and update time.
 
+## Deployment plan document contract
+
+Plan content uses version `1` with a required `placements` array (which may be empty) and optional document/placement notes. Each placement requires a unique `id` and `operatorId`, a logical grid `position` (`x` rightward, `y` downward from the top-left), a cardinal `direction` (`Up`, `Right`, `Down`, or `Left`), and a unique positive `deploymentOrder`. Repeated operator IDs are rejected.
+
+Recommendations are optional. Promotion is `E0`, `E1`, or `E2`; skill index and skill level must be supplied together, skill level is 1-7, and mastery is 0-3 and requires a selected skill. Operator level must be positive; promotion-specific caps and operator skill availability are not checked without an authoritative operator catalog. Enum values are serialized as strings, not numeric ordinals.
+
+The structural validator rejects unsupported document versions, limits a plan to 100 placements and 256 KiB of serialized JSON, and checks map bounds when dimensions are supplied. The HTTP server also limits request bodies to 1 MiB. This is structural validation only; it does not simulate combat or enforce terrain-specific deployment rules. Plan CRUD endpoints are not part of this checkpoint.
+
 ## Tests
 
 Run the model, stage endpoint, and importer tests with:

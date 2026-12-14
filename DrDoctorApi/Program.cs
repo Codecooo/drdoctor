@@ -1,5 +1,6 @@
 using System.Data.Common;
 using System.Text.Json;
+using DrDoctorApi.Contracts.Plans;
 using DrDoctorApi.Endpoints;
 using DrDoctorApi.GameData.Import;
 using DrDoctorApi.Models;
@@ -17,6 +18,8 @@ if (isStageImport && args.Length != 2)
 }
 
 var builder = WebApplication.CreateBuilder(isStageImport ? Array.Empty<string>() : args);
+builder.WebHost.ConfigureKestrel(options =>
+    options.Limits.MaxRequestBodySize = 1024 * 1024);
 
 var connectionString = builder.Configuration.GetConnectionString("DefaultConnection");
 if (string.IsNullOrWhiteSpace(connectionString))
@@ -43,6 +46,8 @@ builder.Services
         options.RefreshTokenExpiration = TimeSpan.FromDays(14);
     });
 builder.Services.AddAuthorization();
+builder.Services.ConfigureHttpJsonOptions(options =>
+    PlanDocumentJson.Configure(options.SerializerOptions));
 
 builder.Services.AddOpenApi();
 
