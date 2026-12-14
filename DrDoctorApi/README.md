@@ -83,7 +83,9 @@ All plan request and response bodies use DTOs; EF entities are not exposed.
 
 ## Tests
 
-Run the model, stage endpoint, and importer tests with:
+The automated suite includes model, importer, TestServer endpoint, and Identity bearer registration/login coverage. EF Core InMemory is used for API tests; PostgreSQL migrations, constraints, and JSONB round-tripping are not covered by this suite.
+
+Run all tests with:
 
 ```sh
 dotnet test ../DrDoctorApi.Tests/DrDoctorApi.Tests.csproj
