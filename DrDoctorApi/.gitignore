@@ -24,6 +24,7 @@ bld/
 bin/
 obj/
 [Ll]ogs/
+App_Data/
 
 # .NET Core
 project.lock.json
