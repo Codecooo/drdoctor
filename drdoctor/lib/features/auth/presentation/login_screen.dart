@@ -7,6 +7,7 @@ import '../../../app/theme/app_typography.dart';
 import '../../../core/widgets/app_button.dart';
 import '../../../core/widgets/app_card.dart';
 import '../../../core/widgets/app_header.dart';
+import '../../../core/widgets/app_paper_background.dart';
 import '../../../core/widgets/app_text_field.dart';
 import 'auth_controller.dart';
 import 'widgets/auth_checkpoint_card.dart';
@@ -54,148 +55,150 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     final authState = ref.watch(authControllerProvider);
 
     return Scaffold(
-      body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.only(bottom: 28),
-          children: [
-            AppHeader(
-              title: 'DrDoctor',
-              leading: IconButton(
-                onPressed: () {
-                  if (context.canPop()) {
-                    context.pop();
-                  } else {
-                    context.go('/home');
-                  }
-                },
-                icon: const Icon(Icons.arrow_back),
+      body: AppPaperBackground(
+        child: SafeArea(
+          child: ListView(
+            padding: const EdgeInsets.only(bottom: 28),
+            children: [
+              AppHeader(
+                title: 'DrDoctor',
+                leading: IconButton(
+                  onPressed: () {
+                    if (context.canPop()) {
+                      context.pop();
+                    } else {
+                      context.go('/home');
+                    }
+                  },
+                  icon: const Icon(Icons.arrow_back),
+                ),
               ),
-            ),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 20),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const AuthCheckpointCard(
-                    stepLabel: '01 / RETURN',
-                    eyebrow: 'WELCOME ABOARD',
-                    headline: 'Back on deck,\nDoctor?',
-                    description: 'Your saved clears and favorite strategies are right where you left them.',
-                    passLabel: 'RETURN PASS',
-                  ),
-                  const SizedBox(height: 18),
-                  AppCard(
-                    child: Form(
-                      key: _formKey,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Text(
-                            'RETURNING ACCOUNT',
-                            style: AppTypography.eyebrow,
-                          ),
-                          const SizedBox(height: 4),
-                          const Text(
-                            'Access Terminal',
-                            style: AppTypography.sectionTitle,
-                          ),
-                          const SizedBox(height: 14),
-                          AuthModeTabs(
-                            isLoginSelected: true,
-                            onSelectLogin: () {},
-                            onSelectRegister: () {
-                              ref
-                                  .read(authControllerProvider.notifier)
-                                  .clearError();
-                              context.pushReplacement('/register');
-                            },
-                          ),
-                          if (authState.errorMessage != null) ...[
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 20),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const AuthCheckpointCard(
+                      stepLabel: '01 / RETURN',
+                      eyebrow: 'WELCOME ABOARD',
+                      headline: 'Back on deck,\nDoctor?',
+                      description: 'Your saved clears and favorite strategies are right where you left them.',
+                      passLabel: 'RETURN PASS',
+                    ),
+                    const SizedBox(height: 18),
+                    AppCard(
+                      child: Form(
+                        key: _formKey,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text(
+                              'RETURNING ACCOUNT',
+                              style: AppTypography.eyebrow,
+                            ),
+                            const SizedBox(height: 4),
+                            const Text(
+                              'Access Terminal',
+                              style: AppTypography.sectionTitle,
+                            ),
                             const SizedBox(height: 14),
-                            Container(
-                              width: double.infinity,
-                              padding: const EdgeInsets.all(12),
-                              decoration: BoxDecoration(
-                                color: AppColors.background,
-                                border: Border.all(
-                                  color: AppColors.burgundy,
-                                  width: 2,
+                            AuthModeTabs(
+                              isLoginSelected: true,
+                              onSelectLogin: () {},
+                              onSelectRegister: () {
+                                ref
+                                    .read(authControllerProvider.notifier)
+                                    .clearError();
+                                context.pushReplacement('/register');
+                              },
+                            ),
+                            if (authState.errorMessage != null) ...[
+                              const SizedBox(height: 14),
+                              Container(
+                                width: double.infinity,
+                                padding: const EdgeInsets.all(12),
+                                decoration: BoxDecoration(
+                                  color: AppColors.background,
+                                  border: Border.all(
+                                    color: AppColors.burgundy,
+                                    width: 2,
+                                  ),
+                                ),
+                                child: Text(
+                                  authState.errorMessage!,
+                                  style: AppTypography.body.copyWith(
+                                    color: AppColors.burgundy,
+                                  ),
                                 ),
                               ),
-                              child: Text(
-                                authState.errorMessage!,
-                                style: AppTypography.body.copyWith(
-                                  color: AppColors.burgundy,
+                            ],
+                            const SizedBox(height: 16),
+                            AppTextField(
+                              label: 'Email',
+                              hintText: 'Enter your email',
+                              controller: _emailController,
+                              keyboardType: TextInputType.emailAddress,
+                              textInputAction: TextInputAction.next,
+                              enabled: !authState.isSubmitting,
+                              validator: (value) {
+                                final trimmed = value?.trim() ?? '';
+                                if (trimmed.isEmpty) {
+                                  return 'Email is required.';
+                                }
+                                if (!trimmed.contains('@')) {
+                                  return 'Enter a valid email address.';
+                                }
+                                return null;
+                              },
+                            ),
+                            const SizedBox(height: 14),
+                            AppTextField(
+                              label: 'Password',
+                              hintText: 'Enter your password',
+                              controller: _passwordController,
+                              obscureText: _obscurePassword,
+                              textInputAction: TextInputAction.done,
+                              enabled: !authState.isSubmitting,
+                              onSubmitted: (_) => _submit(),
+                              suffixIcon: IconButton(
+                                onPressed: () {
+                                  setState(() {
+                                    _obscurePassword = !_obscurePassword;
+                                  });
+                                },
+                                icon: Icon(
+                                  _obscurePassword
+                                      ? Icons.visibility_outlined
+                                      : Icons.visibility_off_outlined,
+                                  color: AppColors.textSecondary,
                                 ),
                               ),
+                              validator: (value) {
+                                if (value == null || value.isEmpty) {
+                                  return 'Password is required.';
+                                }
+                                return null;
+                              },
+                            ),
+                            const SizedBox(height: 18),
+                            AppButton(
+                              label: 'Log in',
+                              isLoading: authState.isSubmitting,
+                              onPressed: _submit,
                             ),
                           ],
-                          const SizedBox(height: 16),
-                          AppTextField(
-                            label: 'Email',
-                            hintText: 'Enter your email',
-                            controller: _emailController,
-                            keyboardType: TextInputType.emailAddress,
-                            textInputAction: TextInputAction.next,
-                            enabled: !authState.isSubmitting,
-                            validator: (value) {
-                              final trimmed = value?.trim() ?? '';
-                              if (trimmed.isEmpty) {
-                                return 'Email is required.';
-                              }
-                              if (!trimmed.contains('@')) {
-                                return 'Enter a valid email address.';
-                              }
-                              return null;
-                            },
-                          ),
-                          const SizedBox(height: 14),
-                          AppTextField(
-                            label: 'Password',
-                            hintText: 'Enter your password',
-                            controller: _passwordController,
-                            obscureText: _obscurePassword,
-                            textInputAction: TextInputAction.done,
-                            enabled: !authState.isSubmitting,
-                            onSubmitted: (_) => _submit(),
-                            suffixIcon: IconButton(
-                              onPressed: () {
-                                setState(() {
-                                  _obscurePassword = !_obscurePassword;
-                                });
-                              },
-                              icon: Icon(
-                                _obscurePassword
-                                    ? Icons.visibility_outlined
-                                    : Icons.visibility_off_outlined,
-                                color: AppColors.textSecondary,
-                              ),
-                            ),
-                            validator: (value) {
-                              if (value == null || value.isEmpty) {
-                                return 'Password is required.';
-                              }
-                              return null;
-                            },
-                          ),
-                          const SizedBox(height: 18),
-                          AppButton(
-                            label: 'Log in',
-                            isLoading: authState.isSubmitting,
-                            onPressed: _submit,
-                          ),
-                        ],
+                        ),
                       ),
                     ),
-                  ),
-                  const SizedBox(height: 16),
-                  const AuthFieldTip(
-                    tip: 'Star a clear you want to revisit later.',
-                  ),
-                ],
+                    const SizedBox(height: 16),
+                    const AuthFieldTip(
+                      tip: 'Star a clear you want to revisit later.',
+                    ),
+                  ],
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );

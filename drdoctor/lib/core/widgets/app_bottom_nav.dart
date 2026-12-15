@@ -49,35 +49,55 @@ class AppBottomNav extends StatelessWidget {
               return Expanded(
                 child: InkWell(
                   onTap: () => onTap(index),
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      SvgPicture.asset(
-                        iconAsset,
-                        width: 24,
-                        height: 24,
-                        colorFilter: ColorFilter.mode(
-                          isSelected
-                              ? AppColors.burgundy
-                              : AppColors.textPrimary,
-                          BlendMode.srcIn,
-                        ),
+                  child: Center(
+                    child: Container(
+                      margin: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 4,
                       ),
-                      const SizedBox(height: 4),
-                      Text(
-                        item.label,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: AppTypography.caption.copyWith(
-                          color: isSelected
-                              ? AppColors.burgundy
-                              : AppColors.textPrimary,
-                          fontWeight: isSelected
-                              ? FontWeight.w700
-                              : FontWeight.w400,
-                        ),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 6,
                       ),
-                    ],
+                      decoration: isSelected
+                          ? BoxDecoration(
+                              color: AppColors.terracotta,
+                              borderRadius: BorderRadius.circular(8),
+                            )
+                          : null,
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          SvgPicture.asset(
+                            iconAsset,
+                            width: 24,
+                            height: 24,
+                            colorFilter: ColorFilter.mode(
+                              isSelected
+                                  ? AppColors.background
+                                  : AppColors.terracotta,
+                              BlendMode.srcIn,
+                            ),
+                          ),
+                          const SizedBox(height: 3),
+                          Text(
+                            item.label,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppTypography.caption.copyWith(
+                              fontSize: 11,
+                              color: isSelected
+                                  ? AppColors.background
+                                  : AppColors.textPrimary,
+                              fontWeight: isSelected
+                                  ? FontWeight.w700
+                                  : FontWeight.w400,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
                   ),
                 ),
               );

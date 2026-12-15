@@ -73,7 +73,9 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: '/strategies/create',
-        builder: (context, state) => const CreateStrategyScreen(),
+        builder: (context, state) => CreateStrategyScreen(
+          initialStageId: state.uri.queryParameters['stageId'],
+        ),
       ),
       GoRoute(
         path: '/strategies/:planId',
