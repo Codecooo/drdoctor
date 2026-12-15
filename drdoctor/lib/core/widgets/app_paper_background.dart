@@ -21,12 +21,16 @@ class AppPaperBackground extends StatelessWidget {
       child: Stack(
         fit: StackFit.expand,
         children: [
-          IgnorePointer(
-            child: Opacity(
-              opacity: opacity,
-              child: SvgPicture.asset(
-                'assets/icons/paper_grid.svg',
-                fit: BoxFit.cover,
+          Positioned.fill(
+            child: ExcludeSemantics(
+              child: IgnorePointer(
+                child: Opacity(
+                  opacity: opacity,
+                  child: SvgPicture.asset(
+                    'assets/icons/paper_grid.svg',
+                    fit: BoxFit.cover,
+                  ),
+                ),
               ),
             ),
           ),

@@ -5,27 +5,40 @@ import 'package:go_router/go_router.dart';
 
 import '../../../app/theme/app_colors.dart';
 import '../../../app/theme/app_typography.dart';
-import '../../../core/config/app_config.dart';
 import '../../../core/widgets/app_card.dart';
 import '../../../core/widgets/app_header.dart';
 import '../../../core/widgets/app_paper_background.dart';
+import '../../../core/widgets/app_state_views.dart';
+import '../../../shared/models/paginated_response.dart';
 import '../../auth/presentation/auth_controller.dart';
-import '../../tags/data/tag_repository.dart';
+import '../../strategy/data/strategy_models.dart';
+import '../../strategy/presentation/strategies_controller.dart';
+import '../../strategy/presentation/widgets/strategy_card.dart';
 
 class DashboardScreen extends ConsumerWidget {
   const DashboardScreen({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final tagsAsync = ref.watch(tagsProvider);
     final authState = ref.watch(authControllerProvider);
+    final trendingAsync = ref.watch(trendingPlansProvider);
+    final latestAsync = ref.watch(latestPlansProvider);
+
+    final totalStrategies = latestAsync.whenOrNull(
+      data: (res) => res.totalCount.toString(),
+    );
 
     return Scaffold(
       body: AppPaperBackground(
         child: SafeArea(
           child: RefreshIndicator(
             color: AppColors.green,
-            onRefresh: () => ref.refresh(tagsProvider.future),
+            onRefresh: () async {
+              await Future.wait([
+                ref.refresh(trendingPlansProvider.future),
+                ref.refresh(latestPlansProvider.future),
+              ]);
+            },
             child: ListView(
               padding: const EdgeInsets.only(bottom: 24),
               children: [
@@ -82,7 +95,7 @@ class DashboardScreen extends ConsumerWidget {
                                 ScaffoldMessenger.of(context).showSnackBar(
                                   const SnackBar(
                                     content: Text(
-                                      'Randomizer will be enabled after core MVP flows.',
+                                      'Randomizer will be enabled in Priority 7.',
                                     ),
                                   ),
                                 );
@@ -91,91 +104,28 @@ class DashboardScreen extends ConsumerWidget {
                           ),
                         ],
                       ),
-                      const SizedBox(height: 20),
-                      AppCard(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const Text(
-                              'API CONNECTION',
-                              style: AppTypography.eyebrow,
-                            ),
-                            const SizedBox(height: 6),
-                            const Text(
-                              'Curated Strategy Tags',
-                              style: AppTypography.sectionTitle,
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              'Endpoint: ${AppConfig.apiBaseUrl}/api/tags',
-                              style: AppTypography.caption,
-                            ),
-                            const SizedBox(height: 12),
-                            tagsAsync.when(
-                              loading: () => const Padding(
-                                padding: EdgeInsets.symmetric(vertical: 8),
-                                child: LinearProgressIndicator(
-                                  color: AppColors.green,
-                                  backgroundColor: AppColors.surfaceAlt,
-                                ),
-                              ),
-                              error: (error, _) => Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    error.toString(),
-                                    style: AppTypography.body.copyWith(
-                                      color: AppColors.burgundy,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 8),
-                                  OutlinedButton(
-                                    onPressed: () =>
-                                        ref.invalidate(tagsProvider),
-                                    child: const Text('Retry'),
-                                  ),
-                                ],
-                              ),
-                              data: (tags) => tags.isEmpty
-                                  ? const Text(
-                                      'No active tags returned.',
-                                      style: AppTypography.bodyMuted,
-                                    )
-                                  : Wrap(
-                                      spacing: 8,
-                                      runSpacing: 8,
-                                      children: tags
-                                          .map(
-                                            (tag) => Container(
-                                              padding:
-                                                  const EdgeInsets.symmetric(
-                                                    horizontal: 10,
-                                                    vertical: 6,
-                                                  ),
-                                              decoration: BoxDecoration(
-                                                color: AppColors.sageLight,
-                                                border: Border.all(
-                                                  color: AppColors.green,
-                                                  width: 1.5,
-                                                ),
-                                              ),
-                                              child: Text(
-                                                tag.name,
-                                                style: AppTypography.caption
-                                                    .copyWith(
-                                                      color:
-                                                          AppColors.textPrimary,
-                                                      fontWeight:
-                                                          FontWeight.w700,
-                                                    ),
-                                              ),
-                                            ),
-                                          )
-                                          .toList(),
-                                    ),
-                            ),
-                          ],
-                        ),
+                      const SizedBox(height: 22),
+                      const StrategySectionHeading(
+                        title: 'New Events',
+                        trailing: 'GLOBAL | CN',
+                      ),
+                      const SizedBox(height: 10),
+                      _StaticEventRow(totalStrategies: totalStrategies),
+                      const SizedBox(height: 22),
+                      const StrategySectionHeading(title: 'Trending'),
+                      const SizedBox(height: 10),
+                      _PlanSection(
+                        asyncPlans: trendingAsync,
+                        emptyMessage: 'No strategies present yet.',
+                        onRetry: () => ref.invalidate(trendingPlansProvider),
+                      ),
+                      const SizedBox(height: 22),
+                      const StrategySectionHeading(title: 'Latest Clears'),
+                      const SizedBox(height: 10),
+                      _PlanSection(
+                        asyncPlans: latestAsync,
+                        emptyMessage: 'No strategies present yet.',
+                        onRetry: () => ref.invalidate(latestPlansProvider),
                       ),
                     ],
                   ),
@@ -208,7 +158,7 @@ class _QuickActionTile extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          SvgPicture.asset(iconPath, width: 36, height: 36),
+          SvgPicture.asset(iconPath, width: 38, height: 38),
           const SizedBox(height: 10),
           Text(
             label,
@@ -219,6 +169,122 @@ class _QuickActionTile extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// Isolated static event notice (no events endpoint exists in OpenAPI v1.json).
+class _StaticEventRow extends StatelessWidget {
+  const _StaticEventRow({this.totalStrategies});
+
+  final String? totalStrategies;
+
+  @override
+  Widget build(BuildContext context) {
+    return IntrinsicHeight(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(
+            flex: 3,
+            child: Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: AppColors.surface,
+                border: Border.all(color: AppColors.gold, width: 2),
+              ),
+              child: const Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Text('STATIC PREVIEW', style: AppTypography.eyebrow),
+                  SizedBox(height: 4),
+                  Text('Community Showcase', style: AppTypography.cardTitle),
+                  SizedBox(height: 4),
+                  Text(
+                    'Share video clears and stage notes with fellow Doctors.',
+                    style: AppTypography.caption,
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            flex: 1,
+            child: Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: AppColors.surface,
+                border: Border.all(color: AppColors.gold, width: 2),
+              ),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    totalStrategies ?? '—',
+                    style: AppTypography.sectionTitle,
+                  ),
+                  const Text(
+                    'Public\nStrategies',
+                    style: AppTypography.caption,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _PlanSection extends StatelessWidget {
+  const _PlanSection({
+    required this.asyncPlans,
+    required this.emptyMessage,
+    required this.onRetry,
+  });
+
+  final AsyncValue<PaginatedResponse<PlanListItemDto>> asyncPlans;
+  final String emptyMessage;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    return asyncPlans.when(
+      loading: () => const Padding(
+        padding: EdgeInsets.symmetric(vertical: 16),
+        child: LinearProgressIndicator(
+          color: AppColors.green,
+          backgroundColor: AppColors.surfaceAlt,
+        ),
+      ),
+      error: (error, _) =>
+          AppErrorView(message: error.toString(), onRetry: onRetry),
+      data: (res) {
+        if (res.items.isEmpty) {
+          return AppCard(
+            child: Center(
+              child: Text(emptyMessage, style: AppTypography.bodyMuted),
+            ),
+          );
+        }
+        return Column(
+          children: res.items
+              .map(
+                (plan) => Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: StrategyCard(
+                    plan: plan,
+                    onTap: () => context.push('/strategies/${plan.id}'),
+                  ),
+                ),
+              )
+              .toList(),
+        );
+      },
     );
   }
 }

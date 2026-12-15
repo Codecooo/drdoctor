@@ -2,26 +2,27 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:drdoctor/app/app.dart';
-import 'package:drdoctor/features/tags/data/tag_dto.dart';
-import 'package:drdoctor/features/tags/data/tag_repository.dart';
+import 'package:drdoctor/features/strategy/data/strategy_models.dart';
+import 'package:drdoctor/features/strategy/presentation/strategies_controller.dart';
+import 'package:drdoctor/shared/models/paginated_response.dart';
 
 void main() {
   testWidgets('App boots into Dashboard shell with bottom navigation', (
     tester,
   ) async {
+    const emptyPage = PaginatedResponse<PlanListItemDto>(
+      items: [],
+      page: 1,
+      pageSize: 5,
+      totalCount: 0,
+      totalPages: 0,
+    );
+
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
-          tagsProvider.overrideWith(
-            (ref) async => const [
-              TagDto(
-                id: '1',
-                name: 'Low Rarity',
-                slug: 'low-rarity',
-                displayOrder: 1,
-              ),
-            ],
-          ),
+          trendingPlansProvider.overrideWith((ref) async => emptyPage),
+          latestPlansProvider.overrideWith((ref) async => emptyPage),
         ],
         child: const DrDoctorApp(),
       ),
@@ -34,6 +35,6 @@ void main() {
     expect(find.text('Search'), findsOneWidget);
     expect(find.text('Strategies'), findsOneWidget);
     expect(find.text('Profile'), findsOneWidget);
-    expect(find.text('Low Rarity'), findsOneWidget);
+    expect(find.text('No strategies present yet.'), findsNWidgets(2));
   });
 }
