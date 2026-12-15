@@ -75,7 +75,7 @@ class DashboardScreen extends ConsumerWidget {
                             child: _QuickActionTile(
                               label: 'New Strategy',
                               iconPath: 'assets/icons/new_strategy.svg',
-                              onTap: () => context.push('/strategies/create'),
+                              onTap: () => context.go('/planner'),
                             ),
                           ),
                           const SizedBox(width: 12),
@@ -173,7 +173,7 @@ class _QuickActionTile extends StatelessWidget {
   }
 }
 
-/// Isolated static event notice (no events endpoint exists in OpenAPI v1.json).
+/// Isolated static event banner (no events endpoint exists in OpenAPI v1.json).
 class _StaticEventRow extends StatelessWidget {
   const _StaticEventRow({this.totalStrategies});
 
@@ -188,24 +188,16 @@ class _StaticEventRow extends StatelessWidget {
           Expanded(
             flex: 3,
             child: Container(
-              padding: const EdgeInsets.all(14),
               decoration: BoxDecoration(
                 color: AppColors.surface,
                 border: Border.all(color: AppColors.gold, width: 2),
               ),
-              child: const Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Text('STATIC PREVIEW', style: AppTypography.eyebrow),
-                  SizedBox(height: 4),
-                  Text('Community Showcase', style: AppTypography.cardTitle),
-                  SizedBox(height: 4),
-                  Text(
-                    'Share video clears and stage notes with fellow Doctors.',
-                    style: AppTypography.caption,
-                  ),
-                ],
+              child: AspectRatio(
+                aspectRatio: 16 / 5.5,
+                child: Image.asset(
+                  'assets/images/EN_Lone_Trail_banner.jpg',
+                  fit: BoxFit.cover,
+                ),
               ),
             ),
           ),

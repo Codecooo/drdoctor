@@ -11,6 +11,12 @@ class StrategyRepository {
 
   final Dio _dio;
 
+  static const Map<String, dynamic> emptyV1Content = {
+    'version': 1,
+    'placements': <dynamic>[],
+    'notes': '',
+  };
+
   Future<PaginatedResponse<PlanListItemDto>> fetchPublicPlans({
     int page = 1,
     int pageSize = 20,
@@ -48,6 +54,81 @@ class StrategyRepository {
     try {
       final response = await _dio.get<Map<String, dynamic>>(
         '/api/plans/$planId',
+      );
+      return PlanDetailDto.fromJson(response.data!);
+    } on DioException catch (error) {
+      throw ApiException.fromDioException(error);
+    }
+  }
+
+  Future<PlanDetailDto> createPlan({
+    required String stageId,
+    required String title,
+    String? description,
+    required String videoUrl,
+    List<String> tagIds = const [],
+    List<String> operatorIds = const [],
+  }) async {
+    try {
+      final content = operatorIds.isEmpty
+          ? emptyV1Content
+          : {
+              'version': 1,
+              'placements': [
+                for (var i = 0; i < operatorIds.length; i++)
+                  {
+                    'id': 'op_${i + 1}',
+                    'operatorId': operatorIds[i],
+                    'position': {'x': 0, 'y': 0},
+                    'direction': 'Up',
+                    'deploymentOrder': i + 1,
+                  },
+              ],
+              'notes': '',
+            };
+
+      final response = await _dio.post<Map<String, dynamic>>(
+        '/api/plans',
+        data: {
+          'stageId': stageId,
+          'title': title.trim(),
+          'description': (description != null && description.trim().isNotEmpty)
+              ? description.trim()
+              : null,
+          'videoUrl': videoUrl.trim(),
+          'content': content,
+          'tagIds': tagIds,
+        },
+      );
+      return PlanDetailDto.fromJson(response.data!);
+    } on DioException catch (error) {
+      throw ApiException.fromDioException(error);
+    }
+  }
+
+  Future<String> uploadThumbnail({
+    required String planId,
+    required List<int> bytes,
+    required String filename,
+  }) async {
+    try {
+      final formData = FormData.fromMap({
+        'file': MultipartFile.fromBytes(bytes, filename: filename),
+      });
+      final response = await _dio.put<Map<String, dynamic>>(
+        '/api/plans/$planId/thumbnail',
+        data: formData,
+      );
+      return response.data!['thumbnailUrl'] as String;
+    } on DioException catch (error) {
+      throw ApiException.fromDioException(error);
+    }
+  }
+
+  Future<PlanDetailDto> publishPlan(String planId) async {
+    try {
+      final response = await _dio.put<Map<String, dynamic>>(
+        '/api/plans/$planId/publish',
       );
       return PlanDetailDto.fromJson(response.data!);
     } on DioException catch (error) {

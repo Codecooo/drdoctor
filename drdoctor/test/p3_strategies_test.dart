@@ -258,6 +258,9 @@ void main() {
   testWidgets(
     'StrategyDetailScreen renders video URL, description, and counts',
     (tester) async {
+      tester.view.physicalSize = const Size(800, 1400);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
       final dio = createApiDio(
         tokenStorage: _EmptyTokenStorage(),
         baseUrl: 'http://localhost:5147',
@@ -285,13 +288,10 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('EA-EX-8 · Relay Practice'), findsOneWidget);
-      await tester.drag(find.byType(ListView), const Offset(0, -300));
-      await tester.pumpAndSettle();
-      expect(find.text('YOUTUBE'), findsOneWidget);
-      expect(find.text('Open Video Showcase'), findsOneWidget);
+      expect(find.text('YouTube'), findsOneWidget);
       expect(find.text('Start with Myrtle to build DP.'), findsOneWidget);
-      expect(find.text('24 Stars'), findsOneWidget);
-      expect(find.text('2 Comments'), findsOneWidget);
+      expect(find.text('24'), findsOneWidget);
+      expect(find.text('2 comments'), findsOneWidget);
     },
   );
 }

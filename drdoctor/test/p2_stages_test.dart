@@ -219,7 +219,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Create & Publish'), findsOneWidget);
-      expect(find.text('New Showcase · EA-EX-8'), findsOneWidget);
+      expect(find.text('Sign in to publish'), findsOneWidget);
     },
   );
 }

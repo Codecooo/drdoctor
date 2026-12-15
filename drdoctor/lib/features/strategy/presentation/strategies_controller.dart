@@ -27,6 +27,22 @@ final planDetailProvider = FutureProvider.family<PlanDetailDto, String>((
   return ref.watch(strategyRepositoryProvider).fetchPlanDetail(planId);
 });
 
+final relatedPlansProvider =
+    FutureProvider.family<
+      List<PlanListItemDto>,
+      ({String stageId, String excludeId})
+    >((ref, arg) async {
+      final res = await ref
+          .watch(strategyRepositoryProvider)
+          .fetchPublicPlans(
+            page: 1,
+            pageSize: 4,
+            stageId: arg.stageId,
+            sort: 'popular',
+          );
+      return res.items.where((p) => p.id != arg.excludeId).take(3).toList();
+    });
+
 class PublicStrategiesState {
   const PublicStrategiesState({
     this.items = const [],

@@ -3,6 +3,7 @@ import 'package:flutter_svg/flutter_svg.dart';
 
 import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_typography.dart';
+import '../../../../core/config/app_config.dart';
 import '../../data/strategy_models.dart';
 
 class StrategySectionHeading extends StatelessWidget {
@@ -126,6 +127,63 @@ class StrategyCard extends StatelessWidget {
                           ],
                         ),
                         const SizedBox(height: 6),
+                        if (plan.operators.isNotEmpty) ...[
+                          Wrap(
+                            spacing: 4,
+                            runSpacing: 4,
+                            children: [
+                              ...plan.operators.take(6).map((op) {
+                                final avatar = AppConfig.resolveMediaUrl(
+                                  op.avatarUrl,
+                                );
+                                return Container(
+                                  width: 22,
+                                  height: 22,
+                                  decoration: BoxDecoration(
+                                    color: AppColors.surfaceAlt,
+                                    shape: BoxShape.circle,
+                                    border: Border.all(
+                                      color: AppColors.gold,
+                                      width: 1,
+                                    ),
+                                  ),
+                                  clipBehavior: Clip.antiAlias,
+                                  child: avatar != null
+                                      ? Image.network(
+                                          avatar,
+                                          fit: BoxFit.cover,
+                                          errorBuilder: (_, _, _) => Center(
+                                            child: Text(
+                                              op.name.isNotEmpty
+                                                  ? op.name[0]
+                                                  : '?',
+                                              style: AppTypography.caption
+                                                  .copyWith(fontSize: 10),
+                                            ),
+                                          ),
+                                        )
+                                      : Center(
+                                          child: Text(
+                                            op.name.isNotEmpty
+                                                ? op.name[0]
+                                                : '?',
+                                            style: AppTypography.caption
+                                                .copyWith(fontSize: 10),
+                                          ),
+                                        ),
+                                );
+                              }),
+                              if (plan.operators.length > 6)
+                                Text(
+                                  '+${plan.operators.length - 6}',
+                                  style: AppTypography.caption.copyWith(
+                                    fontSize: 11,
+                                  ),
+                                ),
+                            ],
+                          ),
+                          const SizedBox(height: 6),
+                        ],
                         Text(
                           showAuthor
                               ? '${plan.author.displayUsername}  ·  ${plan.stageId}'
