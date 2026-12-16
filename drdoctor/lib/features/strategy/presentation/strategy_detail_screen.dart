@@ -6,20 +6,202 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../../app/theme/app_colors.dart';
 import '../../../app/theme/app_typography.dart';
+import '../../../core/errors/api_exception.dart';
+import '../../../core/widgets/app_button.dart';
 import '../../../core/widgets/app_card.dart';
 import '../../../core/widgets/app_header.dart';
 import '../../../core/widgets/app_paper_background.dart';
 import '../../../core/widgets/app_state_views.dart';
+import '../../auth/presentation/auth_controller.dart';
+import '../../comments/data/comment_models.dart';
+import '../../comments/data/comment_repository.dart';
+import '../../comments/presentation/comments_controller.dart';
 import '../data/strategy_models.dart';
 import 'strategies_controller.dart';
 import 'widgets/strategy_card.dart';
 
-class StrategyDetailScreen extends ConsumerWidget {
+class StrategyDetailScreen extends ConsumerStatefulWidget {
   const StrategyDetailScreen({super.key, required this.planId});
 
   final String planId;
 
-  Future<void> _openVideo(BuildContext context, String rawUrl) async {
+  @override
+  ConsumerState<StrategyDetailScreen> createState() =>
+      _StrategyDetailScreenState();
+}
+
+class _StrategyDetailScreenState extends ConsumerState<StrategyDetailScreen> {
+  final _commentController = TextEditingController();
+  bool _isStarring = false;
+  PlanStarStatusDto? _starStatusOverride;
+
+  @override
+  void dispose() {
+    _commentController.dispose();
+    super.dispose();
+  }
+
+  void _promptSignIn(String action) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('Sign in to $action.'),
+        action: SnackBarAction(
+          label: 'Log in',
+          textColor: AppColors.goldBright,
+          onPressed: () => context.push('/login'),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _toggleStar(PlanDetailDto plan) async {
+    final authState = ref.read(authControllerProvider);
+    if (!authState.isAuthenticated) {
+      _promptSignIn('star strategies');
+      return;
+    }
+    if (plan.visibility != PlanVisibility.public) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Only public strategies can be starred.')),
+      );
+      return;
+    }
+    if (_isStarring) return;
+
+    final currentlyStarred = _starStatusOverride?.isStarred ?? plan.isStarred;
+    setState(() => _isStarring = true);
+    try {
+      final repo = ref.read(commentRepositoryProvider);
+      final updated = currentlyStarred
+          ? await repo.unstarPlan(plan.id)
+          : await repo.starPlan(plan.id);
+      if (!mounted) return;
+      setState(() {
+        _starStatusOverride = updated;
+        _isStarring = false;
+      });
+      ref.invalidate(trendingPlansProvider);
+      ref.invalidate(latestPlansProvider);
+      ref.invalidate(publicStrategiesControllerProvider);
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() => _isStarring = false);
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(e.message)));
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _isStarring = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Unable to update star status.')),
+      );
+    }
+  }
+
+  Future<void> _postComment(PlanDetailDto plan) async {
+    final authState = ref.read(authControllerProvider);
+    if (!authState.isAuthenticated) {
+      _promptSignIn('post comments');
+      return;
+    }
+    if (plan.visibility != PlanVisibility.public) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Comments are only available on public strategies.'),
+        ),
+      );
+      return;
+    }
+
+    final error = await ref
+        .read(commentsControllerProvider(plan.id).notifier)
+        .addComment(_commentController.text);
+    if (!mounted) return;
+    if (error == null) {
+      _commentController.clear();
+    } else {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(error)));
+    }
+  }
+
+  Future<void> _editComment(PlanCommentDto comment) async {
+    final editController = TextEditingController(text: comment.content);
+    final updatedText = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        backgroundColor: AppColors.background,
+        title: const Text('Edit Comment', style: AppTypography.sectionTitle),
+        content: TextField(
+          controller: editController,
+          maxLines: 4,
+          maxLength: 2000,
+          style: AppTypography.body,
+          decoration: const InputDecoration(
+            border: OutlineInputBorder(),
+            hintText: 'Update your comment…',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            onPressed: () =>
+                Navigator.of(dialogContext).pop(editController.text),
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+    editController.dispose();
+
+    if (updatedText == null || !mounted) return;
+    final error = await ref
+        .read(commentsControllerProvider(widget.planId).notifier)
+        .editComment(comment.id, updatedText);
+    if (!mounted) return;
+    if (error != null) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(error)));
+    }
+  }
+
+  Future<void> _deleteComment(PlanCommentDto comment) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        backgroundColor: AppColors.background,
+        title: const Text('Delete Comment', style: AppTypography.sectionTitle),
+        content: const Text(
+          'Are you sure you want to delete this comment?',
+          style: AppTypography.body,
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            style: TextButton.styleFrom(foregroundColor: AppColors.burgundy),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    final error = await ref
+        .read(commentsControllerProvider(widget.planId).notifier)
+        .deleteComment(comment.id);
+    if (!mounted) return;
+    if (error != null) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(error)));
+    }
+  }
+
+  Future<void> _openVideo(String rawUrl) async {
     final uri = Uri.tryParse(rawUrl.trim());
     if (uri == null || !(uri.isScheme('http') || uri.isScheme('https'))) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -28,7 +210,7 @@ class StrategyDetailScreen extends ConsumerWidget {
       return;
     }
     final launched = await launchUrl(uri, mode: LaunchMode.externalApplication);
-    if (!launched && context.mounted) {
+    if (!launched && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Could not open video URL externally.')),
       );
@@ -47,8 +229,8 @@ class StrategyDetailScreen extends ConsumerWidget {
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final detailAsync = ref.watch(planDetailProvider(planId));
+  Widget build(BuildContext context) {
+    final detailAsync = ref.watch(planDetailProvider(widget.planId));
 
     return Scaffold(
       body: AppPaperBackground(
@@ -74,9 +256,10 @@ class StrategyDetailScreen extends ConsumerWidget {
                       const AppLoadingView(message: 'Loading strategy record…'),
                   error: (error, _) => AppErrorView(
                     message: error.toString(),
-                    onRetry: () => ref.invalidate(planDetailProvider(planId)),
+                    onRetry: () =>
+                        ref.invalidate(planDetailProvider(widget.planId)),
                   ),
-                  data: (plan) => _buildContent(context, ref, plan),
+                  data: (plan) => _buildContent(plan),
                 ),
               ),
             ],
@@ -86,16 +269,28 @@ class StrategyDetailScreen extends ConsumerWidget {
     );
   }
 
-  Widget _buildContent(
-    BuildContext context,
-    WidgetRef ref,
-    PlanDetailDto plan,
-  ) {
+  Widget _buildContent(PlanDetailDto plan) {
     final thumbUrl = plan.resolvedThumbnailUrl;
     final isFork = plan.parentPlanId != null && plan.parentPlanId!.isNotEmpty;
+    final isStarred = _starStatusOverride?.isStarred ?? plan.isStarred;
+    final starCount = _starStatusOverride?.starCount ?? plan.starCount;
+    final authState = ref.watch(authControllerProvider);
+    final currentUserEmail = authState.user?.email.toLowerCase();
+    final isPublic = plan.visibility == PlanVisibility.public;
+
+    final commentsState = isPublic
+        ? ref.watch(commentsControllerProvider(plan.id))
+        : const CommentsState();
     final relatedAsync = ref.watch(
       relatedPlansProvider((stageId: plan.stageId, excludeId: plan.id)),
     );
+
+    final displayedCommentCount =
+        (isPublic &&
+            !commentsState.isLoading &&
+            commentsState.errorMessage == null)
+        ? commentsState.totalCount
+        : plan.commentCount;
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(20, 0, 20, 28),
@@ -180,8 +375,7 @@ class StrategyDetailScreen extends ConsumerWidget {
             videoUrl: plan.videoUrl!,
             providerLabel: _videoProviderLabel(plan.videoUrl!),
             thumbnailUrl: thumbUrl,
-            stageId: plan.stageId,
-            onOpen: () => _openVideo(context, plan.videoUrl!),
+            onOpen: () => _openVideo(plan.videoUrl!),
           )
         else if (thumbUrl != null)
           Container(
@@ -218,36 +412,46 @@ class StrategyDetailScreen extends ConsumerWidget {
           children: [
             Expanded(
               child: Material(
-                color: AppColors.surface,
+                color: isStarred ? AppColors.sageLight : AppColors.surface,
                 child: InkWell(
-                  onTap: () {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text('Starring will be wired in Priority 5.'),
-                      ),
-                    );
-                  },
+                  onTap: _isStarring ? null : () => _toggleStar(plan),
                   child: Container(
                     padding: const EdgeInsets.symmetric(vertical: 10),
                     decoration: BoxDecoration(
-                      border: Border.all(color: AppColors.gold, width: 2),
+                      border: Border.all(
+                        color: isStarred ? AppColors.green : AppColors.gold,
+                        width: 2,
+                      ),
                     ),
                     child: Row(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        SvgPicture.asset(
-                          'assets/icons/star.svg',
-                          width: 18,
-                          height: 18,
-                          colorFilter: ColorFilter.mode(
-                            plan.isStarred
-                                ? AppColors.gold
-                                : AppColors.textPrimary,
-                            BlendMode.srcIn,
+                        if (_isStarring)
+                          const SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: AppColors.green,
+                            ),
+                          )
+                        else
+                          SvgPicture.asset(
+                            'assets/icons/star.svg',
+                            width: 18,
+                            height: 18,
+                            colorFilter: ColorFilter.mode(
+                              isStarred
+                                  ? AppColors.gold
+                                  : AppColors.textPrimary,
+                              BlendMode.srcIn,
+                            ),
                           ),
-                        ),
                         const SizedBox(width: 8),
-                        const Text('Star', style: AppTypography.label),
+                        Text(
+                          isStarred ? 'Starred' : 'Star',
+                          style: AppTypography.label,
+                        ),
                         const SizedBox(width: 8),
                         Container(
                           padding: const EdgeInsets.symmetric(
@@ -256,7 +460,7 @@ class StrategyDetailScreen extends ConsumerWidget {
                           ),
                           color: AppColors.background,
                           child: Text(
-                            '${plan.starCount}',
+                            '$starCount',
                             style: AppTypography.caption.copyWith(
                               fontWeight: FontWeight.w700,
                               color: AppColors.textPrimary,
@@ -392,17 +596,161 @@ class StrategyDetailScreen extends ConsumerWidget {
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
             const Expanded(child: StrategySectionHeading(title: 'Comments')),
-            Text('${plan.commentCount} comments', style: AppTypography.caption),
+            Text(
+              '$displayedCommentCount comments',
+              style: AppTypography.caption,
+            ),
           ],
         ),
         const SizedBox(height: 10),
-        const AppCard(
-          padding: EdgeInsets.all(12),
-          child: Text(
-            'Comments and star interactions will be enabled in Priority 5.',
-            style: AppTypography.bodyMuted,
+        if (!isPublic)
+          const AppCard(
+            padding: EdgeInsets.all(12),
+            child: Text(
+              'Publish this strategy to enable stars and community comments.',
+              style: AppTypography.bodyMuted,
+            ),
+          )
+        else ...[
+          Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: _commentController,
+                  enabled: !commentsState.isMutating,
+                  style: AppTypography.body,
+                  decoration: InputDecoration(
+                    hintText: 'Add a comment…',
+                    hintStyle: AppTypography.body.copyWith(
+                      color: AppColors.textMuted,
+                    ),
+                    filled: true,
+                    fillColor: AppColors.background,
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 10,
+                    ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(6),
+                      borderSide: const BorderSide(
+                        color: AppColors.terracotta,
+                        width: 2,
+                      ),
+                    ),
+                    focusedBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(6),
+                      borderSide: const BorderSide(
+                        color: AppColors.green,
+                        width: 2,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              AppButton(
+                label: 'Post',
+                expanded: false,
+                isLoading: commentsState.isMutating,
+                onPressed: () => _postComment(plan),
+              ),
+            ],
           ),
-        ),
+          const SizedBox(height: 12),
+          if (commentsState.isLoading && commentsState.items.isEmpty)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 12),
+              child: LinearProgressIndicator(
+                color: AppColors.green,
+                backgroundColor: AppColors.surfaceAlt,
+              ),
+            )
+          else if (commentsState.errorMessage != null &&
+              commentsState.items.isEmpty)
+            AppErrorView(
+              message: commentsState.errorMessage!,
+              onRetry: () => ref
+                  .read(commentsControllerProvider(plan.id).notifier)
+                  .loadInitial(),
+            )
+          else if (commentsState.items.isEmpty)
+            const AppCard(
+              padding: EdgeInsets.all(12),
+              child: Text('No comments yet.', style: AppTypography.bodyMuted),
+            )
+          else ...[
+            ...commentsState.items.map((comment) {
+              final isAuthor =
+                  currentUserEmail != null &&
+                  comment.author.userName?.toLowerCase() == currentUserEmail;
+
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: AppCard(
+                  padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
+                  borderWidth: 1.5,
+                  borderColor: AppColors.surfaceAlt,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              comment.author.displayUsername,
+                              style: AppTypography.label,
+                            ),
+                          ),
+                          Text(
+                            _formatCommentTime(comment),
+                            style: AppTypography.caption,
+                          ),
+                          if (isAuthor)
+                            PopupMenuButton<String>(
+                              icon: const Icon(Icons.more_vert, size: 18),
+                              onSelected: (value) {
+                                if (value == 'edit') {
+                                  _editComment(comment);
+                                } else if (value == 'delete') {
+                                  _deleteComment(comment);
+                                }
+                              },
+                              itemBuilder: (_) => const [
+                                PopupMenuItem(
+                                  value: 'edit',
+                                  child: Text('Edit'),
+                                ),
+                                PopupMenuItem(
+                                  value: 'delete',
+                                  child: Text('Delete'),
+                                ),
+                              ],
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 4),
+                      Text(comment.content, style: AppTypography.body),
+                    ],
+                  ),
+                ),
+              );
+            }),
+            if (commentsState.hasNextPage)
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: AppButton(
+                  label: commentsState.isLoadingMore
+                      ? 'Loading more…'
+                      : 'Load more comments',
+                  isLoading: commentsState.isLoadingMore,
+                  variant: AppButtonVariant.outline,
+                  onPressed: () => ref
+                      .read(commentsControllerProvider(plan.id).notifier)
+                      .loadMore(),
+                ),
+              ),
+          ],
+        ],
         const SizedBox(height: 22),
         const StrategySectionHeading(title: 'Related Strategies'),
         const SizedBox(height: 10),
@@ -443,19 +791,29 @@ class StrategyDetailScreen extends ConsumerWidget {
   }
 }
 
+String _formatCommentTime(PlanCommentDto comment) {
+  final diff = DateTime.now().toUtc().difference(comment.createdAt.toUtc());
+  final base = diff.inDays >= 1
+      ? '${diff.inDays}d ago'
+      : diff.inHours >= 1
+      ? '${diff.inHours}h ago'
+      : diff.inMinutes >= 1
+      ? '${diff.inMinutes}m ago'
+      : 'just now';
+  return comment.updatedAt != null ? '$base (edited)' : base;
+}
+
 class _VideoShowcasePlayerCard extends StatelessWidget {
   const _VideoShowcasePlayerCard({
     required this.videoUrl,
     required this.providerLabel,
     required this.thumbnailUrl,
-    required this.stageId,
     required this.onOpen,
   });
 
   final String videoUrl;
   final String providerLabel;
   final String? thumbnailUrl;
-  final String stageId;
   final VoidCallback onOpen;
 
   @override
