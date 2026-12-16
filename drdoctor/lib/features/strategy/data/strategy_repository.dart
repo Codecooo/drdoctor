@@ -211,6 +211,47 @@ class StrategyRepository {
       throw ApiException.fromDioException(error);
     }
   }
+
+  /// Fetches the caller's starred plans via `GET /api/plans/{planId}/star`.
+  /// Supports both raw JSON list (current StarEndpoints.cs) and
+  /// `PlanListResponseDto` (declared in v1.json).
+  Future<PaginatedResponse<PlanListItemDto>> fetchStarredPlans({
+    int page = 1,
+    int pageSize = 20,
+  }) async {
+    try {
+      const dummyPlanGuid = '00000000-0000-0000-0000-000000000000';
+      final response = await _dio.get<dynamic>(
+        '/api/plans/$dummyPlanGuid/star',
+        queryParameters: {'page': page, 'pageSize': pageSize},
+      );
+      final data = response.data;
+      if (data is List<dynamic>) {
+        final items = data
+            .map((e) => PlanListItemDto.fromJson(e as Map<String, dynamic>))
+            .toList();
+        return PaginatedResponse<PlanListItemDto>(
+          items: items,
+          page: page,
+          pageSize: pageSize,
+          totalCount: items.length,
+          totalPages: items.length < pageSize ? page : page + 1,
+        );
+      }
+      if (data is Map<String, dynamic>) {
+        return PaginatedResponse.fromJson(data, PlanListItemDto.fromJson);
+      }
+      return PaginatedResponse<PlanListItemDto>(
+        items: const [],
+        page: page,
+        pageSize: pageSize,
+        totalCount: 0,
+        totalPages: 0,
+      );
+    } on DioException catch (error) {
+      throw ApiException.fromDioException(error);
+    }
+  }
 }
 
 final strategyRepositoryProvider = Provider<StrategyRepository>((ref) {

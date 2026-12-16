@@ -16,6 +16,7 @@ import '../../auth/presentation/auth_controller.dart';
 import '../../comments/data/comment_models.dart';
 import '../../comments/data/comment_repository.dart';
 import '../../comments/presentation/comments_controller.dart';
+import '../../profile/presentation/starred_plans_controller.dart';
 import '../data/strategy_models.dart';
 import '../data/strategy_repository.dart';
 import 'strategies_controller.dart';
@@ -85,6 +86,7 @@ class _StrategyDetailScreenState extends ConsumerState<StrategyDetailScreen> {
       ref.invalidate(trendingPlansProvider);
       ref.invalidate(latestPlansProvider);
       ref.invalidate(publicStrategiesControllerProvider);
+      ref.invalidate(starredPlansControllerProvider);
     } on ApiException catch (e) {
       if (!mounted) return;
       setState(() => _isStarring = false);

@@ -208,15 +208,48 @@ void main() {
     },
   );
 
-  testWidgets('StarredStrategiesScreen explains missing OpenAPI endpoint', (
+  testWidgets('StarredStrategiesScreen loads starred plans from API', (
     tester,
   ) async {
+    final storage = _MemoryTokenStorage(
+      const AuthTokens(accessToken: 'tok', refreshToken: 'ref'),
+    );
+
+    final dio = createApiDio(
+      tokenStorage: storage,
+      baseUrl: 'http://localhost:5147',
+      adapter: _StubAdapter((options) async {
+        if (options.path == '/api/auth/manage/info') {
+          return _jsonResponse({
+            'email': 'chayoon@rhodes.org',
+            'isEmailConfirmed': true,
+          }, 200);
+        }
+        if (options.method == 'GET' &&
+            options.path ==
+                '/api/plans/00000000-0000-0000-0000-000000000000/star') {
+          return _jsonResponse([
+            _myPlanJson(id: 'star-1', visibility: 'Public', starCount: 6),
+          ], 200);
+        }
+        return _jsonResponse({}, 404);
+      }),
+    );
+
     await tester.pumpWidget(
-      const ProviderScope(child: MaterialApp(home: StarredStrategiesScreen())),
+      ProviderScope(
+        overrides: [
+          tokenStorageProvider.overrideWithValue(storage),
+          dioProvider.overrideWithValue(dio),
+        ],
+        child: const MaterialApp(home: StarredStrategiesScreen()),
+      ),
     );
     await tester.pumpAndSettle();
 
     expect(find.text('Starred Strategies'), findsOneWidget);
-    expect(find.text('Saved Clears List Deferred'), findsOneWidget);
+    expect(find.text('Saved Clears'), findsOneWidget);
+    expect(find.text('EA-EX-8 · Relay Practice'), findsOneWidget);
+    expect(find.text('6'), findsOneWidget);
   });
 }
