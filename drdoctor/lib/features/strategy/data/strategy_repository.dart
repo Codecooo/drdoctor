@@ -135,6 +135,71 @@ class StrategyRepository {
       throw ApiException.fromDioException(error);
     }
   }
+
+  Future<PaginatedResponse<PlanListItemDto>> fetchMyPlans({
+    int page = 1,
+    int pageSize = 20,
+  }) async {
+    try {
+      final response = await _dio.get<Map<String, dynamic>>(
+        '/api/plans/mine',
+        queryParameters: {'page': page, 'pageSize': pageSize},
+      );
+      return PaginatedResponse.fromJson(
+        response.data!,
+        PlanListItemDto.fromJson,
+      );
+    } on DioException catch (error) {
+      throw ApiException.fromDioException(error);
+    }
+  }
+
+  Future<PlanDetailDto> updatePlan({
+    required String planId,
+    required String title,
+    String? description,
+    String? videoUrl,
+    List<String> tagIds = const [],
+  }) async {
+    try {
+      final response = await _dio.put<Map<String, dynamic>>(
+        '/api/plans/$planId',
+        data: {
+          'title': title.trim(),
+          'description': (description != null && description.trim().isNotEmpty)
+              ? description.trim()
+              : null,
+          'videoUrl': (videoUrl != null && videoUrl.trim().isNotEmpty)
+              ? videoUrl.trim()
+              : null,
+          'content': emptyV1Content,
+          'tagIds': tagIds,
+        },
+      );
+      return PlanDetailDto.fromJson(response.data!);
+    } on DioException catch (error) {
+      throw ApiException.fromDioException(error);
+    }
+  }
+
+  Future<PlanDetailDto> unpublishPlan(String planId) async {
+    try {
+      final response = await _dio.put<Map<String, dynamic>>(
+        '/api/plans/$planId/unpublish',
+      );
+      return PlanDetailDto.fromJson(response.data!);
+    } on DioException catch (error) {
+      throw ApiException.fromDioException(error);
+    }
+  }
+
+  Future<void> deletePlan(String planId) async {
+    try {
+      await _dio.delete<void>('/api/plans/$planId');
+    } on DioException catch (error) {
+      throw ApiException.fromDioException(error);
+    }
+  }
 }
 
 final strategyRepositoryProvider = Provider<StrategyRepository>((ref) {
