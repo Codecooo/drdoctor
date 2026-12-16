@@ -200,6 +200,17 @@ class StrategyRepository {
       throw ApiException.fromDioException(error);
     }
   }
+
+  Future<PlanDetailDto> forkPlan(String planId) async {
+    try {
+      final response = await _dio.post<Map<String, dynamic>>(
+        '/api/plans/$planId/fork',
+      );
+      return PlanDetailDto.fromJson(response.data!);
+    } on DioException catch (error) {
+      throw ApiException.fromDioException(error);
+    }
+  }
 }
 
 final strategyRepositoryProvider = Provider<StrategyRepository>((ref) {

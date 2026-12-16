@@ -17,6 +17,7 @@ import '../../comments/data/comment_models.dart';
 import '../../comments/data/comment_repository.dart';
 import '../../comments/presentation/comments_controller.dart';
 import '../data/strategy_models.dart';
+import '../data/strategy_repository.dart';
 import 'strategies_controller.dart';
 import 'widgets/strategy_card.dart';
 
@@ -33,6 +34,7 @@ class StrategyDetailScreen extends ConsumerStatefulWidget {
 class _StrategyDetailScreenState extends ConsumerState<StrategyDetailScreen> {
   final _commentController = TextEditingController();
   bool _isStarring = false;
+  bool _isForking = false;
   PlanStarStatusDto? _starStatusOverride;
 
   @override
@@ -94,6 +96,47 @@ class _StrategyDetailScreenState extends ConsumerState<StrategyDetailScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Unable to update star status.')),
       );
+    }
+  }
+
+  Future<void> _forkPlan(PlanDetailDto plan) async {
+    final authState = ref.read(authControllerProvider);
+    if (!authState.isAuthenticated) {
+      _promptSignIn('fork strategies');
+      return;
+    }
+    if (plan.visibility != PlanVisibility.public) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Only public strategies can be forked.')),
+      );
+      return;
+    }
+    if (_isForking) return;
+
+    setState(() => _isForking = true);
+    try {
+      final fork = await ref.read(strategyRepositoryProvider).forkPlan(plan.id);
+      if (!mounted) return;
+      setState(() => _isForking = false);
+      context.push(
+        '/strategies/${fork.id}/fork',
+        extra: {
+          'fork': fork,
+          'parentTitle': plan.title,
+          'parentAuthor': plan.author.displayUsername,
+        },
+      );
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() => _isForking = false);
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(e.message)));
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _isForking = false);
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Unable to fork strategy.')));
     }
   }
 
@@ -478,15 +521,7 @@ class _StrategyDetailScreenState extends ConsumerState<StrategyDetailScreen> {
               child: Material(
                 color: AppColors.green,
                 child: InkWell(
-                  onTap: () {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text(
-                          'Forking is optional and scheduled for Priority 7.',
-                        ),
-                      ),
-                    );
-                  },
+                  onTap: _isForking ? null : () => _forkPlan(plan),
                   child: Container(
                     padding: const EdgeInsets.symmetric(vertical: 10),
                     decoration: BoxDecoration(

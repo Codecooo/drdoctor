@@ -10,9 +10,11 @@ import '../features/profile/presentation/my_strategies_screen.dart';
 import '../features/profile/presentation/profile_screen.dart';
 import '../features/profile/presentation/starred_strategies_screen.dart';
 import '../features/search/presentation/search_screen.dart';
+import '../features/strategy/data/strategy_models.dart';
 import '../features/strategy/presentation/all_strategies_screen.dart';
 import '../features/strategy/presentation/choose_stage_screen.dart';
 import '../features/strategy/presentation/create_strategy_screen.dart';
+import '../features/strategy/presentation/fork_strategy_screen.dart';
 import '../features/strategy/presentation/strategy_detail_screen.dart';
 
 final routerProvider = Provider<GoRouter>((ref) {
@@ -82,6 +84,19 @@ final routerProvider = Provider<GoRouter>((ref) {
         builder: (context, state) {
           final planId = state.pathParameters['planId'] ?? '';
           return StrategyDetailScreen(planId: planId);
+        },
+      ),
+      GoRoute(
+        path: '/strategies/:planId/fork',
+        builder: (context, state) {
+          final planId = state.pathParameters['planId'] ?? '';
+          final extra = state.extra as Map<String, dynamic>?;
+          return ForkStrategyScreen(
+            forkPlanId: planId,
+            initialFork: extra?['fork'] as PlanDetailDto?,
+            parentTitle: extra?['parentTitle'] as String?,
+            parentAuthor: extra?['parentAuthor'] as String?,
+          );
         },
       ),
       GoRoute(

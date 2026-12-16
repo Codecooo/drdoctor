@@ -11,6 +11,7 @@ import '../../../core/widgets/app_paper_background.dart';
 import '../../../core/widgets/app_state_views.dart';
 import '../../../shared/models/paginated_response.dart';
 import '../../auth/presentation/auth_controller.dart';
+import '../../randomizer/presentation/randomizer_popup.dart';
 import '../../strategy/data/strategy_models.dart';
 import '../../strategy/presentation/strategies_controller.dart';
 import '../../strategy/presentation/widgets/strategy_card.dart';
@@ -92,12 +93,9 @@ class DashboardScreen extends ConsumerWidget {
                               label: 'Randomizer',
                               iconPath: 'assets/icons/randomizer.svg',
                               onTap: () {
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  const SnackBar(
-                                    content: Text(
-                                      'Randomizer will be enabled in Priority 7.',
-                                    ),
-                                  ),
+                                showDialog<void>(
+                                  context: context,
+                                  builder: (_) => const RandomizerPopup(),
                                 );
                               },
                             ),
