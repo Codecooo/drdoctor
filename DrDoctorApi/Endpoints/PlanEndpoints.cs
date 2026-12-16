@@ -644,7 +644,7 @@ public static class PlanEndpoints
         return Results.Ok(detail);
     }
 
-    private static IQueryable<PlanListItemDto> ProjectPlanListItems(
+    public static IQueryable<PlanListItemDto> ProjectPlanListItems(
         IQueryable<Plan> query,
         Guid? currentUserId) =>
         query.Select(plan => new PlanListItemDto(

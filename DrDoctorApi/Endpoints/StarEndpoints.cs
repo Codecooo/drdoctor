@@ -19,6 +19,12 @@ public static class StarEndpoints
             .Produces<PlanStarStatusDto>(StatusCodes.Status200OK)
             .Produces(StatusCodes.Status404NotFound);
 
+        plans.MapGet("/", FetchStars)
+            .WithName("FetchStars")
+            .RequireAuthorization()
+            .Produces<PlanListResponseDto>(StatusCodes.Status200OK)
+            .Produces(StatusCodes.Status404NotFound);
+
         plans.MapDelete("/", UnstarAsync)
             .WithName("UnstarPlan")
             .RequireAuthorization()
@@ -140,5 +146,44 @@ public static class StarEndpoints
             .CountAsync(star => star.PlanId == planId, cancellationToken);
 
         return Results.Ok(new PlanStarStatusDto(false, starCount));
+    }
+
+    private static async Task<IResult> FetchStars(
+        HttpContext httpContext,
+        ApplicationDbContext dbContext,
+        int? page,
+        int? pageSize)
+    {
+        if (!EndpointHelpers.TryGetUserId(httpContext.User, out var userId))
+        {
+            return Results.Unauthorized();
+        }
+
+        if (!EndpointHelpers.TryGetPagination(
+                page,
+                pageSize,
+                out var selectedPage,
+                out var selectedPageSize,
+                out var offset,
+                out var errors))
+        {
+            return Results.ValidationProblem(errors);
+        }
+
+        IQueryable<Plan> plans = dbContext.PlanStars
+            .AsNoTracking()
+            .Where(u => u.UserId == userId)
+            .Select(u => u.Plan);
+
+        var items = await PlanEndpoints.ProjectPlanListItems(
+                plans
+                    .OrderByDescending(s => s.UpdatedAt)
+                    .ThenByDescending(s => s.Id)
+                    .Skip(offset)
+                    .Take(selectedPageSize),
+                userId)
+            .ToListAsync();
+
+        return Results.Ok(items);
     }
 }
